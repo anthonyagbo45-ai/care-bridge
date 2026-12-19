@@ -6,6 +6,7 @@ app_name = "care"
 
 urlpatterns = [
     path("", views.case_list, name="case-list"),
+    path("search/", views.case_search, name="case-search"),
     path("updates/", views.inbox_updates, name="inbox-updates"),
     path("new/", views.case_create, name="case-create"),
     path("<uuid:case_id>/", views.case_detail, name="case-detail"),

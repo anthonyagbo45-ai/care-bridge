@@ -1,17 +1,24 @@
+from datetime import date, datetime, time, timedelta
 from functools import wraps
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import DatabaseError
+from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.utils.cache import patch_vary_headers
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from accounts.models import User
+from accounts.models import Hospital, User
 from accounts.services import eligible
 from accounts.throttles import _hit
 
@@ -81,6 +88,164 @@ def _form_errors(form, error):
         form.add_error(None, error)
 
 
+SEARCH_SESSION_KEY = "case_search_query"
+SEARCH_MAX_LENGTH = 100
+FILTER_PARAMS = ("view", "status", "mode", "doctor", "hospital", "from", "to", "sort")
+SORT_ORDERS = {
+    "newest": ("-created_at", "-pk"),
+    "oldest": ("created_at", "pk"),
+    "updated": ("-updated_at", "-created_at", "-pk"),
+}
+ATTENTION_STATUSES = {
+    User.Role.DOCTOR: (Case.Status.PENDING, Case.Status.IN_REVIEW),
+    # Corrections return a case to RESPONDED, so they are included here.
+    User.Role.STAFF: (Case.Status.RESPONDED,),
+}
+
+
+def _filter_params(source):
+    """Allowlisted, length-capped filter values safe for a redirect URL.
+
+    The patient search term is deliberately never included: it is a patient
+    identifier and must stay out of URLs, browser history and request logs.
+    """
+    params = {}
+    for key in FILTER_PARAMS:
+        value = str(source.get(key, "")).strip()[:40]
+        if value:
+            params[key] = value
+    return params
+
+
+def _parse_date(value):
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _apply_filters(request, user, cases):
+    """Narrow an already-authorized queryset by search and filters.
+
+    Returns (queryset, context) where context carries the validated filter
+    state for the template. Invalid values are ignored with a friendly
+    message; they never widen the authorized scope.
+    """
+    params = _filter_params(request.GET)
+    errors = []
+    active = []
+    # Person choices come from the unfiltered authorized scope, so a user can
+    # only ever pick (or probe) people already connected to their cases, and
+    # combining filters never makes a valid choice disappear.
+    if user.role == User.Role.STAFF:
+        person_choices = list(
+            User.objects.filter(pk__in=cases.values("doctor_id"))
+            .order_by("first_name", "last_name", "email")
+            .distinct()
+        )
+        person_key, person_field, person_label = "doctor", "doctor_id", "Doctor"
+    else:
+        person_choices = list(
+            Hospital.objects.filter(pk__in=cases.values("hospital_id")).order_by("name").distinct()
+        )
+        person_key, person_field, person_label = "hospital", "hospital_id", "Hospital"
+    search_query = str(request.session.get(SEARCH_SESSION_KEY, "")).strip()[:SEARCH_MAX_LENGTH]
+    if search_query:
+        cases = cases.filter(
+            Q(patient_name__icontains=search_query) | Q(patient_reference__icontains=search_query)
+        )
+        active.append("Search active")
+
+    view = params.get("view", "")
+    if view == "attention":
+        cases = cases.filter(status__in=ATTENTION_STATUSES[user.role])
+        active.append("Needs my attention")
+    elif view:
+        errors.append("That view is not available, so it was ignored.")
+        params.pop("view")
+
+    status = params.get("status", "")
+    if status:
+        if status in Case.Status.values:
+            cases = cases.filter(status=status)
+            active.append(f"Status: {Case.Status(status).label}")
+        else:
+            errors.append("That status filter is not valid, so it was ignored.")
+            params.pop("status")
+
+    mode = params.get("mode", "")
+    if mode:
+        if mode in Case.ReviewMode.values:
+            cases = cases.filter(review_mode=mode)
+            active.append(f"Review: {Case.ReviewMode(mode).label}")
+        else:
+            errors.append("That review-type filter is not valid, so it was ignored.")
+            params.pop("mode")
+
+    # The other role's parameter is meaningless here; drop it quietly.
+    params.pop("hospital" if person_key == "doctor" else "doctor", None)
+    person_value = params.get(person_key, "")
+    if person_value:
+        # Doctor ids are integers and hospital ids are UUIDs; compare the
+        # string form against the scoped choices either way.
+        match = next((choice for choice in person_choices if str(choice.pk) == person_value), None)
+        if match is None:
+            errors.append(
+                f"That {person_label.lower()} filter is not available, so it was ignored."
+            )
+            params.pop(person_key)
+        else:
+            cases = cases.filter(**{person_field: match.pk})
+            name = match.get_full_name() or match.email if isinstance(match, User) else match.name
+            active.append(f"{person_label}: {name}")
+
+    zone = ZoneInfo(settings.TIME_ZONE)
+    date_from = _parse_date(params.get("from")) if params.get("from") else None
+    date_to = _parse_date(params.get("to")) if params.get("to") else None
+    if params.get("from") and date_from is None:
+        errors.append("The start date was not valid, so it was ignored.")
+        params.pop("from")
+    if params.get("to") and date_to is None:
+        errors.append("The end date was not valid, so it was ignored.")
+        params.pop("to")
+    if date_from and date_to and date_from > date_to:
+        errors.append("The start date is after the end date, so the date filter was ignored.")
+        params.pop("from")
+        params.pop("to")
+        date_from = date_to = None
+    if date_from:
+        start = timezone.make_aware(datetime.combine(date_from, time.min), zone)
+        cases = cases.filter(created_at__gte=start)
+        active.append(f"From {date_from:%d %b %Y}")
+    if date_to:
+        end = timezone.make_aware(datetime.combine(date_to + timedelta(days=1), time.min), zone)
+        cases = cases.filter(created_at__lt=end)
+        active.append(f"To {date_to:%d %b %Y}")
+
+    sort = params.get("sort", "newest")
+    if sort not in SORT_ORDERS:
+        errors.append("That sorting option is not valid, so newest first is shown.")
+        sort = "newest"
+        params.pop("sort", None)
+    cases = cases.order_by(*SORT_ORDERS[sort])
+
+    context = {
+        "search_query": search_query,
+        "filter_params": params,
+        "filter_querystring": urlencode(params),
+        "filter_errors": errors,
+        "active_filters": active,
+        "person_choices": person_choices,
+        "person_key": person_key,
+        "person_label": person_label,
+        "status_choices": Case.Status.choices,
+        "mode_choices": Case.ReviewMode.choices,
+        "sort": sort,
+        "has_active_filters": bool(active),
+    }
+    return cases, context
+
+
 @private_view
 @require_GET
 def case_list(request):
@@ -89,10 +254,15 @@ def case_list(request):
     if not eligible(request.user):
         return redirect("accounts:links")
     with authorized_list(request.user.pk) as (user, cases):
-        # Take the marker first: a concurrent change may cause a harmless
-        # refresh prompt, but must never be absorbed by a marker newer than UI.
+        # Take the marker first, from the complete authorized inbox: a change
+        # outside the current filter may prompt a harmless refresh, but no
+        # filtered-out content enters the marker. A concurrent change may
+        # cause a refresh prompt, but must never be absorbed by a marker
+        # newer than UI.
         revision = inbox_revision(user.pk, cases)
-        page = Paginator(cases, 20).get_page(request.GET.get("page"))
+        total_count = cases.count()
+        filtered, filter_context = _apply_filters(request, user, cases)
+        page = Paginator(filtered, 20).get_page(request.GET.get("page"))
         page.object_list = list(page.object_list)
         return render(
             request,
@@ -100,11 +270,44 @@ def case_list(request):
             {
                 "cases": page,
                 "page_obj": page,
+                "total_count": total_count,
                 "is_staff_user": user.role == User.Role.STAFF,
                 "is_doctor": user.role == User.Role.DOCTOR,
                 "updates_revision": revision,
+                **filter_context,
             },
         )
+
+
+@private_view
+@require_POST
+def case_search(request):
+    """Store the patient search term in the session, never in a URL.
+
+    The form also carries the non-sensitive filters; they are redirected as
+    GET parameters so pagination and sharing a filtered view stay simple,
+    while the search term itself only ever travels in this POST body
+    (masked by sensitive_post_parameters and absent from request logs).
+    """
+    if not eligible(request.user):
+        return redirect("accounts:links")
+    action = request.POST.get("action", "apply")
+    if action == "clear_all":
+        request.session.pop(SEARCH_SESSION_KEY, None)
+        return redirect("care:case-list")
+    if action == "clear_search":
+        request.session.pop(SEARCH_SESSION_KEY, None)
+    else:
+        query = str(request.POST.get("q", "")).strip()[:SEARCH_MAX_LENGTH]
+        if query:
+            request.session[SEARCH_SESSION_KEY] = query
+        else:
+            request.session.pop(SEARCH_SESSION_KEY, None)
+    params = _filter_params(request.POST)
+    url = reverse("care:case-list")
+    if params:
+        url = f"{url}?{urlencode(params)}"
+    return redirect(url)
 
 
 @private_view
