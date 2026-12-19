@@ -30,4 +30,22 @@
   <p class="small muted">Lost your authenticator and recovery codes? The service owner can reset
   MFA for your account after checking your identity another way.</p>
 </section>
+<section class="card form-card form-page">
+  <span class="eyebrow">EMAIL NOTIFICATIONS</span>
+  <h2>Case notifications</h2>
+  <p>Care Bridge can email you when a case needs your attention — for example a new
+  case, a consultation reply, or a correction. For patient privacy, these emails
+  never contain patient details; they only tell you to sign in.</p>
+  <form method="post" action="{% url 'accounts:notification-preference' %}">
+    {% csrf_token %}
+    <label>
+      <input type="checkbox" name="email_notifications_enabled"
+        {% if account.email_notifications_enabled %}checked{% endif %}>
+      Email me about cases that need my attention
+    </label>
+    <div class="button-row">
+      <button class="button button-primary" type="submit">Save notification setting</button>
+    </div>
+  </form>
+</section>
 {% endblock %}

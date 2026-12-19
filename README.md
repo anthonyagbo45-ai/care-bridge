@@ -83,8 +83,52 @@ Checks pause when the tab is hidden, retry more slowly after a connection
 failure, and stop if your access is withdrawn. The check returns an opaque change
 marker after checking current permissions; it sends no patient details or
 consultation text. **Refresh** also works when JavaScript is unavailable.
-These are open-page alerts, not phone notifications or closed-browser alerts.
-They do not establish that a doctor has seen a case or guarantee a response time.
+These are open-page alerts. They do not establish that a doctor has seen a
+case or guarantee a response time. Email notifications (below) cover the
+closed-browser case, but they also do not guarantee a response time.
+
+## Email notifications
+
+Care Bridge emails the person who needs to act next, so a closed browser does
+not hide a waiting case. For patient privacy these emails **never contain
+patient details** — no name, reference, complaint, vitals or report names —
+only a generic line and a sign-in link.
+
+| Event | Emailed to |
+| --- | --- |
+| New case assigned | Assigned doctor |
+| Case accepted / declined | Hospital user who created the case |
+| Consultation ready | Hospital user who created the case |
+| Correction added | Hospital user who created the case |
+| Video requested by the doctor | Hospital user who created the case |
+| Video consent recorded | Assigned doctor |
+| Consent withdrawn | Assigned doctor (generic; links to the inbox) |
+| Case cancelled | Assigned doctor (generic; links to the inbox) |
+
+Hospital notifications go to the case creator only, not every staff member,
+to avoid inbox spam. Nobody is emailed about their own action. Users can
+turn notifications off under **Security**; the setting is respected both
+when a notification is queued and again when it is sent.
+
+Notifications use a transactional outbox: the notification row is created in
+the same database transaction as the case event, and the existing worker
+sends it, so an SMTP outage delays mail instead of losing it:
+
+```bash
+python manage.py process_tasks --watch
+```
+
+A real deployment therefore needs both the worker running and configured
+SMTP delivery (`EMAIL_*` settings and a correct `SITE_URL` for links); the
+local demo prints mail in the server terminal instead. Failed sends retry
+with backoff (up to 5 attempts) and then stay visible as failed in the owner
+console's read-only notification list. Delivery is at-least-once: a crash
+after the mail server accepts a message can produce one duplicate. Before
+sending, the worker re-checks that the recipient is still active, verified,
+subscribed and still authorized for the case; stale notices are skipped
+instead of sent. The generic withdrawal/cancellation notices still send,
+because the doctor needs to know the case is gone. Set
+`NOTIFICATIONS_ENABLED=0` as a kill switch: nothing is queued or sent.
 
 ## Real accounts and owner setup
 
@@ -214,8 +258,8 @@ be automatically recreated by old join tokens. Rooms allow two participants,
 use opaque identifiers and short-lived join tokens, and disable recording in
 this app. Secrets stay on the server. No public meeting link is used.
 
-After the doctor accepts a case, the clinical team can request video and record
-its separate consent. The doctor starts the room; the hospital joins. Patient
+After the doctor accepts a case, the doctor can request video and the
+clinical team records its separate consent. The doctor starts the room; the hospital joins. Patient
 details and approved reports can open in another tab while video continues.
 Either side can end the session. Failed provider cleanup remains visible and
 blocks finalizing the response until cleanup succeeds. Run the worker above

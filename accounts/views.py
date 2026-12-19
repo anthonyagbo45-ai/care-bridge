@@ -397,3 +397,22 @@ def password_reset_confirm(request, uid, token):
         {"form": form, "reset_valid": valid},
         status=200 if valid and request.method == "GET" else 400,
     )
+
+
+@private_page
+@login_required
+@require_POST
+def notification_preference(request):
+    """Turn privacy-safe case email notifications on or off for yourself."""
+    enabled = request.POST.get("email_notifications_enabled") == "on"
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(pk=request.user.pk, is_active=True).first()
+        if user is None:
+            return redirect("login")
+        user.email_notifications_enabled = enabled
+        user.save(update_fields=["email_notifications_enabled"])
+    messages.success(
+        request,
+        "Email notifications are on." if enabled else "Email notifications are off.",
+    )
+    return redirect("accounts:security")

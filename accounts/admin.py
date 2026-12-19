@@ -78,6 +78,10 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
             {"fields": ("mfa_enabled_at",)},
         ),
         (
+            "Email notifications",
+            {"fields": ("email_notifications_enabled",)},
+        ),
+        (
             "Owner access",
             {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")},
         ),
