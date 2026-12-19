@@ -168,3 +168,24 @@ and `process_tasks` integration). Django system checks,
 `git diff --check` also passed. The browser proof was not re-run in this
 pass, and no real SMTP delivery is claimed; that still needs deployment
 verification with the worker running.
+
+## MFA QR code pass — 19 December 2026
+
+Implemented locally on branch `feature/mfa-qr-code` (not pushed), after
+syncing the checkout to the merged `main` (PR #2, merge commit `dab1acc`)
+and confirming the 152-test baseline. MFA enrollment now shows an inline
+SVG QR code encoding the existing `otpauth://` provisioning URI, generated
+server-side with segno 1.6.6 (BSD 3-Clause, pinned in `requirements.txt`),
+alongside the manual setup key. The secret appears in no URL or external
+image request, and the enrollment response keeps its private, no-store
+headers.
+
+Observed locally with `DJANGO_SETTINGS_MODULE=config.test_settings`:
+155 tests passed (152 before this pass plus 3 new tests covering QR and
+manual key on the enrollment page with the secret absent from URL-bearing
+attributes, deterministic URI-specific QR generation matching segno's
+matrix, and anonymous/pending-MFA users being unable to reach enrollment).
+Django system checks, `makemigrations --check --dry-run`, Ruff lint/format
+checks and `git diff --check` also passed. The browser proof was not
+re-run in this pass, and scanning with a real authenticator device is not
+claimed.

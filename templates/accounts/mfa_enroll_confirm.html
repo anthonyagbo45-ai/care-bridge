@@ -5,9 +5,11 @@
   <span class="eyebrow">ACCOUNT SECURITY</span>
   <h1>Add Care Bridge to your authenticator app</h1>
   {% if secret_grouped %}
-    <p>In your authenticator app choose <strong>Enter a setup key</strong> (manual entry), use
-    account name <strong>{{ user.email }}</strong> and this secret key. It is shown only now —
-    do not share it or save it in email or chat.</p>
+    <p>Scan this QR code with your authenticator app. It is shown only now —
+    do not share it, screenshot it, or save it in email or chat.</p>
+    <div class="mfa-qr">{{ qr_svg }}</div>
+    <p>No camera? In your authenticator app choose <strong>Enter a setup key</strong>
+    (manual entry), use account name <strong>{{ user.email }}</strong> and this secret key.</p>
     <div class="notice"><strong>Secret key:</strong> <code>{{ secret_grouped }}</code></div>
     <p class="small muted">Apps that accept a setup link can use this provisioning URI instead:</p>
     <div class="notice notice-subtle"><code style="overflow-wrap:anywhere">{{ provisioning_uri }}</code></div>

@@ -17,17 +17,20 @@ Secrets and recovery codes are never logged, emailed, or put in URLs.
 import base64
 import hashlib
 import hmac
+import io
 import os
 import secrets
 import struct
 import time
 from urllib.parse import quote
 
+import segno
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.sessions.models import Session
 from django.utils import timezone
+from django.utils.safestring import mark_safe
 
 from .models import MfaAuditEvent, MfaRecoveryCode
 
@@ -98,6 +101,31 @@ def provisioning_uri(user, secret):
         f"otpauth://totp/{label}?secret={secret}&issuer={quote(ISSUER)}"
         f"&algorithm=SHA1&digits={DIGITS}&period={STEP_SECONDS}"
     )
+
+
+def provisioning_qr_svg(uri):
+    """Inline SVG QR code for our own otpauth provisioning URI.
+
+    Rendered server-side with segno; the secret never leaves in a URL or
+    external image request. Only URIs this module generated are accepted,
+    and the returned markup is library output (paths only, no script or
+    external references), so it is safe to mark as safe HTML. Black on
+    white with a quiet-zone border for reliable phone scanning.
+    """
+    if not uri.startswith("otpauth://totp/"):
+        raise ValueError("QR codes are only generated for otpauth provisioning URIs.")
+    qr = segno.make(uri, error="m")
+    buffer = io.BytesIO()
+    qr.save(buffer, kind="svg", scale=4, border=4, dark="#000000", light="#ffffff")
+    svg = buffer.getvalue().decode("utf-8")
+    # Drop the XML declaration; this is inline HTML, not a document.
+    svg = svg.split("\n", 1)[1] if svg.startswith("<?xml") else svg
+    svg = svg.replace(
+        "<svg ",
+        '<svg role="img" aria-label="QR code for authenticator app setup" ',
+        1,
+    )
+    return mark_safe(svg)  # noqa: S308 - segno-generated paths from our own URI
 
 
 def grouped_secret(secret):

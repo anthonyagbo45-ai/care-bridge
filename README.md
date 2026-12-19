@@ -169,9 +169,10 @@ and set their dates promptly after upgrading.
 
 Every account (hospital staff, doctors and the owner) can turn on TOTP
 multi-factor authentication from **Security** in the top navigation:
-confirm your password, add the shown secret key to an authenticator app
-(Google Authenticator, Authy, Microsoft Authenticator or similar — manual
-setup-key entry, account name is your email, issuer "Care Bridge"), enter a
+confirm your password, scan the QR code with an authenticator app
+(Google Authenticator, Authy, Microsoft Authenticator or similar; the
+secret key is also shown for manual setup-key entry, account name is your
+email, issuer "Care Bridge"), enter a
 6-digit code, and save the ten single-use recovery codes shown once.
 Signing in then needs the password and a code; until the code succeeds the
 session cannot reach cases, reports, video, links or the owner console.
