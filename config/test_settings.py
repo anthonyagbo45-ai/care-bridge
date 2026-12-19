@@ -11,6 +11,8 @@ os.environ["DJANGO_SECRET_KEY"] = secrets.token_urlsafe(64)
 os.environ["DJANGO_DEBUG"] = "1"
 os.environ["DATABASE_ENGINE"] = "sqlite"
 os.environ["REPORT_ROOT_KEY"] = base64.urlsafe_b64encode(os.urandom(32)).decode()
+os.environ["MFA_SECRET_KEY"] = base64.urlsafe_b64encode(os.urandom(32)).decode()
+os.environ["MFA_REQUIRED"] = "0"
 
 from .settings import *  # noqa: E402,F403
 

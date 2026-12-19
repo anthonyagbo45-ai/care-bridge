@@ -1,7 +1,5 @@
 """Small fixed-window limits; cache failures deny the attempt."""
 
-import time
-
 from django.core.cache import cache
 from django.http import HttpResponse
 from django.utils.crypto import salted_hmac
@@ -9,10 +7,11 @@ from django.utils.crypto import salted_hmac
 
 def _hit(scope, value, limit, window):
     digest = salted_hmac("locumbridge.account-throttle", value, algorithm="sha256").hexdigest()
-    bucket = int(time.time()) // window
-    key = f"account-rate:{scope}:{bucket}:{digest}"
+    # Anchor the window at the first attempt (cache TTL), rather than a
+    # wall-clock bucket, so a burst cannot reset its limit at a boundary.
+    key = f"account-rate:{scope}:{digest}"
     try:
-        if cache.add(key, 1, timeout=window + 1):
+        if cache.add(key, 1, timeout=window):
             count = 1
         else:
             count = cache.incr(key)
@@ -23,7 +22,7 @@ def _hit(scope, value, limit, window):
 
 
 def account_throttle(request, action, email):
-    if action == "login":
+    if action in ("login", "password-reset-confirm", "mfa-challenge", "mfa-confirm"):
         window, ip_limit, email_limit = 600, 30, 8
     else:
         window, ip_limit, email_limit = 3600, 10, 3

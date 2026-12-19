@@ -197,9 +197,10 @@ def upload_report(user_id, case_id, uploaded):
     path = None
     try:
         with authorized_case(user_id, case_id) as (user, case, _link):
-            if user.role != "STAFF" or case.status not in (
-                Case.Status.PENDING,
-                Case.Status.IN_REVIEW,
+            if (
+                user.role != "STAFF"
+                or case.consent_withdrawn
+                or case.status not in (Case.Status.PENDING, Case.Status.IN_REVIEW)
             ):
                 raise PermissionDenied
             if not uploaded or uploaded.size > MAX_BYTES:
@@ -244,6 +245,8 @@ def download_report(user_id, report_id):
     except Report.DoesNotExist as exc:
         raise PermissionDenied from exc
     with authorized_case(user_id, case_id) as (user, case, _link):
+        if user.role == "DOCTOR" and case.consent_withdrawn:
+            raise PermissionDenied
         report = Report.objects.select_for_update().get(pk=report_id, case=case)
         if report.state != Report.State.CLEAN:
             raise DocumentError("The report is awaiting a successful malware scan.")

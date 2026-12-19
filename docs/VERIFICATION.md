@@ -96,7 +96,48 @@ and does not substitute a public meeting link or pretend a scan succeeded.
 
 Real patient use additionally needs clinical/legal/privacy approval and the
 operational controls listed in the README, including current licence review,
-MFA/session hardening, clinical corrections, consent withdrawal and retention,
+mandatory MFA rollout (MFA itself is implemented; see the MFA pass below),
+clinical corrections, consent withdrawal and retention,
 encrypted database/backups, monitoring and cover/escalation arrangements.
 No real account, patient record, external message, server deployment or regulatory
 approval was created by these tests.
+
+## Missing-features pass — 19 December 2026
+
+Implemented locally on branch `feature/care-bridge-missing-features` (not
+pushed): secure password reset, append-only response corrections requiring
+hospital re-acknowledgement, consent withdrawal ending doctor access, and
+doctor licence-verification expiry. MFA was not implemented; see
+`docs/MFA_DESIGN.md` for the design and the tests it requires.
+
+Observed locally with `DJANGO_SETTINGS_MODULE=config.test_settings`:
+117 tests passed (92 pre-existing plus 25 new), Django system checks passed,
+`makemigrations --check --dry-run` reported no changes, and Ruff lint and
+format checks passed. The browser proof (`scripts/verify_browser.py`) was
+not re-run in this pass, and no live ClamAV, LiveKit, SMTP, PostgreSQL or
+GitHub Actions result is claimed.
+
+## MFA pass — 19 December 2026
+
+Implemented locally on the same branch (not pushed), following
+`docs/MFA_DESIGN.md`: TOTP (RFC 6238, SHA-1, 30-second step, 6 digits,
+stdlib only) with per-user secrets stored AES-GCM-encrypted under the
+dedicated `MFA_SECRET_KEY`, password-confirmed enrollment showing the
+secret/provisioning URI once, ten single-use recovery codes stored as
+salted hashes, two-step sign-in with pending-session isolation enforced by
+middleware for every view including the owner console, ±1-step drift with
+replay rejection, challenge throttling, password reset not bypassing MFA,
+disable/regenerate requiring password plus code, audited owner reset, and
+optional-by-default policy with `MFA_REQUIRED=1` forcing enrollment.
+
+Observed locally with `DJANGO_SETTINGS_MODULE=config.test_settings`:
+133 tests passed (117 before this pass plus 16 new MFA tests covering
+enrollment, encryption at rest, wrong/expired/replayed/drifted codes,
+recovery-code single use, throttling, pending-session isolation including
+`/owner/`, password-reset interaction, disable session invalidation, owner
+reset audit and re-enrollment, mandatory-enrollment policy, missing-key
+fail-closed behaviour, and the fictional demo sign-in). Django system
+checks, `makemigrations --check --dry-run`, Ruff lint/format checks and
+`git diff --check` also passed. The browser proof was not re-run in this pass, and no real
+authenticator device, live deployment, or mandatory-rollout result is
+claimed; MFA remains optional until the owner sets `MFA_REQUIRED=1`.

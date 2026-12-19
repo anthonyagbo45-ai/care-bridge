@@ -1,4 +1,6 @@
 from django import forms
+from django.db.models import Q
+from django.utils import timezone
 
 from accounts.models import LocumLink, User
 
@@ -47,6 +49,8 @@ class CaseForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if user.role == User.Role.STAFF and user.hospital_id:
             self.fields["doctor"].queryset = User.objects.filter(
+                Q(doctor_verification_expires_at__isnull=True)
+                | Q(doctor_verification_expires_at__gt=timezone.now()),
                 role=User.Role.DOCTOR,
                 is_active=True,
                 doctor_verified=True,
@@ -91,3 +95,45 @@ class ResponseForm(forms.ModelForm):
 
 class ReportUploadForm(forms.Form):
     report = forms.FileField(label="PDF, JPEG or PNG report (up to 5 MiB)")
+
+
+class CorrectionForm(forms.Form):
+    reason = forms.CharField(
+        max_length=2000,
+        label="Why is this correction needed?",
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    correction = forms.CharField(
+        max_length=4000,
+        label="Correction",
+        help_text=(
+            "State clearly what changes. Your original response stays on record "
+            "and the hospital must acknowledge the correction."
+        ),
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+    attestation = forms.BooleanField(label="I confirm this correction is accurate and complete.")
+    current_password = forms.CharField(
+        label="Confirm your current password",
+        widget=forms.PasswordInput(render_value=False),
+        strip=False,
+    )
+
+
+class ConsentWithdrawalForm(forms.Form):
+    method = forms.ChoiceField(choices=Case.ConsentMethod.choices, label="Withdrawal method")
+    party = forms.ChoiceField(choices=Case.ConsentParty.choices, label="Withdrawn by")
+    note = forms.CharField(
+        max_length=2000,
+        required=False,
+        label="Reason / note (optional)",
+        help_text="The patient does not have to give a reason. Record only what is needed.",
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    confirmed = forms.BooleanField(
+        label=(
+            "I confirm the patient or representative withdrew consent for sharing "
+            "this case with the doctor. This immediately ends the doctor's access "
+            "and cannot be undone in this app."
+        )
+    )

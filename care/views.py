@@ -15,15 +15,23 @@ from accounts.models import User
 from accounts.services import eligible
 from accounts.throttles import _hit
 
-from .forms import CaseForm, ReportUploadForm, ResponseForm
-from .models import Case, CaseEvent, Response, VideoSession
+from .forms import (
+    CaseForm,
+    ConsentWithdrawalForm,
+    CorrectionForm,
+    ReportUploadForm,
+    ResponseForm,
+)
+from .models import Case, CaseEvent, Response, ResponseCorrection, VideoSession
 from .services import (
     Conflict,
+    add_correction,
     authorized_case,
     authorized_list,
     create_case,
     finalize_response,
     perform_action,
+    withdraw_consent,
 )
 from .updates import case_revision, inbox_revision
 
@@ -131,7 +139,9 @@ def case_create(request):
         return render(request, "care/case_form.html", {"form": form})
 
 
-def _render_detail(request, case_id, *, response_form=None, status=200):
+def _render_detail(
+    request, case_id, *, response_form=None, correction_form=None, withdrawal_form=None, status=200
+):
     from .media import configured
 
     with authorized_case(request.user.pk, case_id) as (user, case, _link):
@@ -151,9 +161,24 @@ def _render_detail(request, case_id, *, response_form=None, status=200):
             "can_respond": doctor and in_review,
             "can_ack": staff and case.status == Case.Status.RESPONDED,
             "can_cancel": staff and case.status in (Case.Status.PENDING, Case.Status.IN_REVIEW),
-            "can_upload": staff and case.status in (Case.Status.PENDING, Case.Status.IN_REVIEW),
+            "can_upload": staff
+            and not case.consent_withdrawn
+            and case.status in (Case.Status.PENDING, Case.Status.IN_REVIEW),
+            "corrections": list(
+                ResponseCorrection.objects.filter(response__case=case).select_related("doctor")
+            )
+            if response
+            else [],
+            "can_correct": doctor
+            and bool(response)
+            and not case.consent_withdrawn
+            and case.status in (Case.Status.RESPONDED, Case.Status.ACKNOWLEDGED),
+            "correction_form": correction_form or CorrectionForm(),
+            "can_withdraw_consent": staff and not case.consent_withdrawn,
+            "withdrawal_form": withdrawal_form or ConsentWithdrawalForm(),
             "can_request_video": doctor and in_review and case.review_mode == Case.ReviewMode.TEXT,
             "can_record_video_consent": staff
+            and not case.consent_withdrawn
             and in_review
             and case.review_mode == Case.ReviewMode.VIDEO
             and not case.video_consent_at,
@@ -207,3 +232,49 @@ def case_respond(request, case_id):
                 messages.success(request, "Your final written consultation has been recorded.")
                 return redirect("care:case-detail", case_id=case_id)
         return _render_detail(request, case_id, response_form=form, status=400)
+
+
+@private_view
+@require_POST
+def case_correct(request, case_id):
+    if not _hit("consultation-confirm", str(request.user.pk), 6, 60):
+        response = HttpResponse("Too many confirmation attempts. Try again shortly.", status=429)
+        response["Retry-After"] = "60"
+        return response
+    with authorized_case(request.user.pk, case_id) as (user, case, _link):
+        if user.role != User.Role.DOCTOR:
+            raise PermissionDenied
+        form = CorrectionForm(request.POST)
+        if form.is_valid():
+            try:
+                add_correction(user.pk, case_id, form.cleaned_data)
+            except ValidationError as error:
+                _form_errors(form, error)
+            else:
+                messages.success(
+                    request,
+                    "Correction recorded. The hospital must acknowledge the corrected record.",
+                )
+                return redirect("care:case-detail", case_id=case_id)
+        return _render_detail(request, case_id, correction_form=form, status=400)
+
+
+@private_view
+@require_POST
+def case_withdraw_consent(request, case_id):
+    with authorized_case(request.user.pk, case_id) as (user, case, _link):
+        if user.role != User.Role.STAFF:
+            raise PermissionDenied
+        form = ConsentWithdrawalForm(request.POST)
+        if form.is_valid():
+            try:
+                withdraw_consent(user.pk, case_id, form.cleaned_data)
+            except ValidationError as error:
+                _form_errors(form, error)
+            else:
+                messages.success(
+                    request,
+                    "Consent withdrawal recorded. The doctor no longer has access to this case.",
+                )
+                return redirect("care:case-detail", case_id=case_id)
+        return _render_detail(request, case_id, withdrawal_form=form, status=400)

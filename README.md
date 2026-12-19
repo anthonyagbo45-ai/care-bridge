@@ -61,7 +61,9 @@ directory together. Losing `REPORT_ROOT_KEY` loses access to stored report bytes
    with the doctor's password.
 6. The hospital sees **New updates are available**, chooses **Show updates**,
    reads the reply and confirms it has been seen. The response is retained and
-   cannot be overwritten.
+   cannot be overwritten. If the doctor later needs to correct it, they add a
+   separate dated correction (with reason and password confirmation); the
+   original stays on record and the hospital must acknowledge the correction.
 
 The app does not promise that a doctor is online or will respond within a
 particular time. The hospital remains responsible for monitoring pending cases
@@ -105,6 +107,72 @@ Patient cases and consultation bodies are not registered in this approval admin.
 The hospital's **Doctors** page invites an existing verified doctor by exact
 email. The doctor accepts on **Hospitals**. Revoking this link denies the doctor's
 old case and report links while preserving the hospital's records.
+
+Forgotten passwords can be reset from the sign-in page. The request result is
+identical whether or not the email matches a confirmed account. Reset links
+expire after one hour, work once, and resetting signs out the account's other
+sessions. Requests and confirmations are rate-limited.
+
+When the owner verifies a doctor they must also record when that licence
+verification expires. After that time the doctor is no longer offered for new
+cases and cannot accept or respond to cases until the owner re-verifies them;
+the doctor sees an expiry message on their **Hospitals** page. Doctors verified
+before expiry dates existed keep working until the owner next saves their
+verification, at which point an expiry is required — check existing doctors
+and set their dates promptly after upgrading.
+
+## Multi-factor authentication (MFA)
+
+Every account (hospital staff, doctors and the owner) can turn on TOTP
+multi-factor authentication from **Security** in the top navigation:
+confirm your password, add the shown secret key to an authenticator app
+(Google Authenticator, Authy, Microsoft Authenticator or similar — manual
+setup-key entry, account name is your email, issuer "Care Bridge"), enter a
+6-digit code, and save the ten single-use recovery codes shown once.
+Signing in then needs the password and a code; until the code succeeds the
+session cannot reach cases, reports, video, links or the owner console.
+Codes allow one time step of clock drift, each code works once, and
+challenge attempts are rate-limited. A password reset never bypasses MFA.
+Turning MFA off or regenerating recovery codes needs the password and a
+current code, and turning it off signs out other sessions. A locked-out
+user's MFA can be reset by the owner in the owner console (select the user,
+"Reset MFA") after an out-of-band identity check; the reset is audited and
+signs out that user's sessions.
+
+MFA secrets are stored only encrypted (AES-GCM) under the dedicated
+`MFA_SECRET_KEY` environment key — a base64url-encoded 32-byte key,
+different from `REPORT_ROOT_KEY`; `python scripts/setup_local.py` generates
+one locally (and appends one to an existing `.env` that lacks it). Back this
+key up securely with the rest of your configuration: **losing it means MFA
+users must sign in with a recovery code and re-enroll, or the owner resets
+their MFA.** Without a valid key, accounts without MFA sign in normally but
+enrollment and authenticator-code verification fail closed (recovery codes
+still work); nothing is ever stored in plaintext or derived from the Django
+secret key.
+
+MFA is optional by default so existing and demo accounts are not locked
+out. To require it for everyone, set `MFA_REQUIRED=1` (with a valid
+`MFA_SECRET_KEY`; the app refuses to start otherwise) — accounts without
+MFA are then sent to enrollment before they can use the app. Recommended
+rollout: announce a grace period with `MFA_REQUIRED=0` while everyone
+enrolls from **Security**, check the owner console's "MFA on" column, then
+set `MFA_REQUIRED=1`. Decide how shared ward devices are handled before
+mandating it; each named user still needs their own authenticator or
+recovery codes.
+
+## Consent withdrawal
+
+If the patient or representative withdraws consent, hospital staff record it
+on the case (method, party, optional note). Withdrawal is recorded once and
+cannot be undone in the app; sharing again needs a new case with fresh
+consent. The doctor immediately loses access to the case, its reports and
+video, any active video session is ended for provider cleanup, and further
+uploads, video consent, acceptance, responses and corrections are blocked.
+The hospital keeps its own record, including any response already given, and
+can still acknowledge or cancel it. Whether already-shared records must be
+deleted or retained is a legal/clinical policy decision for the deployment —
+this app preserves the hospital record and audit events rather than deleting
+clinical history.
 
 ## Patient reports
 
@@ -177,8 +245,9 @@ See [verification](docs/VERIFICATION.md) for observed results and limits.
 
 This is a development MVP for fictional demonstrations. Before real patient use,
 complete clinical/legal/privacy review, current practitioner-licence and hospital
-checks, appropriate MFA/session controls, traceable clinical corrections and
-consent-withdrawal/retention procedures. Deploy with HTTPS, encrypted PostgreSQL
+checks, mandatory MFA rollout (implemented — see
+[the MFA note](docs/MFA_DESIGN.md) — but optional until `MFA_REQUIRED=1`),
+a retention/deletion procedure, and monitoring. Deploy with HTTPS, encrypted PostgreSQL
 storage/backups, shared rate limiting, SMTP and managed scanner/media services.
 Production configuration rejects SQLite. The local prototype does not establish
 Nigerian regulatory approval or production readiness.

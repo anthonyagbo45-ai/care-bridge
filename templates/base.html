@@ -20,7 +20,8 @@
       {% if user.is_authenticated %}
         <nav class="main-nav" aria-label="Main navigation">
           <a href="{% url 'care:case-list' %}" {% if request.resolver_match.app_name == 'care' %}aria-current="page"{% endif %}>Cases</a>
-          <a href="{% url 'accounts:links' %}" {% if request.resolver_match.app_name == 'accounts' %}aria-current="page"{% endif %}>{% if user.role == 'STAFF' %}Doctors{% else %}Hospitals{% endif %}</a>
+          <a href="{% url 'accounts:links' %}" {% if request.resolver_match.url_name == 'links' %}aria-current="page"{% endif %}>{% if user.role == 'STAFF' %}Doctors{% else %}Hospitals{% endif %}</a>
+          <a href="{% url 'accounts:security' %}" {% if request.resolver_match.url_name == 'security' %}aria-current="page"{% endif %}>Security</a>
         </nav>
         <div class="account-area">
           <span class="account-name">{{ user.get_full_name|default:user.email }}<small>{% if user.role == 'STAFF' %}{{ user.hospital.name }}{% else %}Locum doctor{% endif %}</small></span>

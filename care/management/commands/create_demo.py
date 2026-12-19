@@ -3,6 +3,7 @@
 import json
 import os
 import secrets
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -53,6 +54,8 @@ class Command(BaseCommand):
                 registration_number="FICTIONAL-DEMO-ONLY",
                 doctor_verified=True,
                 verification_reference="Synthetic local demonstration, not actual verification",
+                doctor_verified_at=timezone.now(),
+                doctor_verification_expires_at=timezone.now() + timedelta(days=365),
                 email_verified_at=timezone.now(),
             )
             LocumLink.objects.create(

@@ -80,6 +80,21 @@ class Case(models.Model):
     consent_party = models.CharField(max_length=14, choices=ConsentParty.choices)
     consent_at = models.DateTimeField()
     video_consent_at = models.DateTimeField(null=True, blank=True)
+    consent_withdrawn_at = models.DateTimeField(null=True, blank=True)
+    consent_withdrawal_method = models.CharField(
+        max_length=8, choices=ConsentMethod.choices, blank=True
+    )
+    consent_withdrawal_party = models.CharField(
+        max_length=14, choices=ConsentParty.choices, blank=True
+    )
+    consent_withdrawal_note = models.TextField(max_length=2000, blank=True)
+    consent_withdrawn_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="recorded_consent_withdrawals",
+    )
     accepted_at = models.DateTimeField(null=True, blank=True)
     acknowledged_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -91,6 +106,10 @@ class Case(models.Model):
             models.Index(fields=["hospital", "-created_at"]),
             models.Index(fields=["doctor", "-created_at"]),
         ]
+
+    @property
+    def consent_withdrawn(self):
+        return self.consent_withdrawn_at is not None
 
     def clean(self):
         super().clean()
@@ -129,6 +148,49 @@ class Response(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class ResponseCorrection(models.Model):
+    """Append-only correction to a final response; the original is preserved."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    response = models.ForeignKey(Response, on_delete=models.PROTECT, related_name="corrections")
+    doctor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="response_corrections"
+    )
+    reason = models.TextField(max_length=2000)
+    correction = models.TextField(max_length=4000)
+    created_at = models.DateTimeField(auto_now_add=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    acknowledged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="acknowledged_corrections",
+    )
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def save(self, *args, **kwargs):
+        if self.pk and ResponseCorrection.objects.filter(pk=self.pk).exists():
+            original = ResponseCorrection.objects.get(pk=self.pk)
+            immutable = ("response_id", "doctor_id", "reason", "correction", "created_at")
+            if any(getattr(self, field) != getattr(original, field) for field in immutable):
+                raise ValidationError("A recorded correction cannot be edited.")
+            if original.acknowledged_at and (
+                self.acknowledged_at != original.acknowledged_at
+                or self.acknowledged_by_id != original.acknowledged_by_id
+            ):
+                raise ValidationError("A correction acknowledgement cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("A recorded correction cannot be deleted.")
+
+    def __str__(self):
+        return f"Correction {self.pk}"
+
+
 class CaseEvent(models.Model):
     class Event(models.TextChoices):
         CREATED = "CREATED", "Created"
@@ -144,6 +206,8 @@ class CaseEvent(models.Model):
         VIDEO_STARTED = "VIDEO_STARTED", "Video started"
         VIDEO_ENDED = "VIDEO_ENDED", "Video ended"
         READ = "READ", "Case read"
+        CORRECTION_ADDED = "CORRECTION_ADDED", "Correction added"
+        CONSENT_WITHDRAWN = "CONSENT_WITHDRAWN", "Consent withdrawn"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     case = models.ForeignKey(Case, on_delete=models.PROTECT, related_name="events")

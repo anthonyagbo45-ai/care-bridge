@@ -1,8 +1,10 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.db import transaction
 
 from .forms import AdminUserChangeForm, AdminUserCreationForm
-from .models import Hospital, User
+from .mfa import audit, clear_mfa, delete_user_sessions
+from .models import Hospital, MfaAuditEvent, User
 
 admin.site.site_header = "Care Bridge owner"
 admin.site.site_title = "Care Bridge"
@@ -49,7 +51,10 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
         "is_active",
         "email_verified_at",
         "doctor_verified",
+        "doctor_verification_expires_at",
+        "mfa_status",
     )
+    actions = ("reset_mfa",)
     list_filter = ("role", "is_active", "doctor_verified")
     search_fields = ("email", "first_name", "registration_number")
     fieldsets = (
@@ -63,8 +68,14 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
                     "registration_number",
                     "doctor_verified",
                     "verification_reference",
+                    "doctor_verified_at",
+                    "doctor_verification_expires_at",
                 )
             },
+        ),
+        (
+            "Multi-factor authentication",
+            {"fields": ("mfa_enabled_at",)},
         ),
         (
             "Owner access",
@@ -81,4 +92,60 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
             },
         ),
     )
-    readonly_fields = ("last_login", "date_joined")
+    readonly_fields = ("last_login", "date_joined", "mfa_enabled_at")
+
+    @admin.display(boolean=True, description="MFA on")
+    def mfa_status(self, obj):
+        return obj.mfa_enabled
+
+    @admin.action(description="Reset MFA (locked-out user, identity checked out of band)")
+    def reset_mfa(self, request, queryset):
+        reset = 0
+        for target in queryset:
+            if target.pk == request.user.pk:
+                self.message_user(
+                    request,
+                    "You cannot reset your own MFA here; use Account security, "
+                    "or ask another owner.",
+                    level=messages.WARNING,
+                )
+                continue
+            with transaction.atomic():
+                locked = User.objects.select_for_update().get(pk=target.pk)
+                clear_mfa(locked)
+                locked.save(
+                    update_fields=[
+                        "mfa_secret_ciphertext",
+                        "mfa_pending_secret_ciphertext",
+                        "mfa_pending_created_at",
+                        "mfa_enabled_at",
+                        "mfa_last_counter",
+                        "mfa_session_version",
+                    ]
+                )
+                locked.mfa_recovery_codes.all().delete()
+                # Audited in the MFA audit trail (and the admin log below).
+                audit(locked, request.user, MfaAuditEvent.Event.OWNER_RESET)
+                self.log_change(request, locked, "Reset MFA for locked-out user.")
+            delete_user_sessions(locked)
+            reset += 1
+        if reset:
+            self.message_user(
+                request,
+                f"MFA reset for {reset} account(s). Their sessions were signed out; "
+                "they can sign in with their password and enroll again.",
+                level=messages.SUCCESS,
+            )
+
+
+@admin.register(MfaAuditEvent)
+class MfaAuditEventAdmin(OwnerOnlyAdmin, admin.ModelAdmin):
+    list_display = ("event", "user", "actor", "created_at")
+    list_filter = ("event",)
+    readonly_fields = ("id", "user", "actor", "event", "created_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
