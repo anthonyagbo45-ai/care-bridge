@@ -16,3 +16,5 @@
 .updates-ready [data-update-message]{font-weight:650;color:var(--teal)}
 .updates-paused{border-color:#e0ccaa;background:var(--amber-bg)}
 @media(max-width:480px){.case-updates{padding:13px;margin-bottom:20px}.updates-heading{align-items:flex-start;flex-wrap:wrap;gap:9px}.updates-heading p{font-size:12px}.updates-heading .button{min-height:40px}.case-updates .help-text{font-size:10px}}
+
+.mfa-qr{display:flex;justify-content:center;margin:0 0 20px}.mfa-qr svg{width:228px;height:228px;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:8px}

@@ -34,6 +34,7 @@ from .mfa import (
     grouped_secret,
     mark_mfa_verified,
     mfa_key_configured,
+    provisioning_qr_svg,
     provisioning_uri,
     session_mfa_verified,
     verify_second_factor,
@@ -138,6 +139,7 @@ def mfa_enroll(request):
                         "form": MfaEnrollConfirmForm(),
                         "secret_grouped": grouped_secret(secret),
                         "provisioning_uri": provisioning_uri(user, secret),
+                        "qr_svg": provisioning_qr_svg(provisioning_uri(user, secret)),
                     },
                 )
     return render(
@@ -234,7 +236,7 @@ def mfa_enroll_confirm(request):
     return render(
         request,
         "accounts/mfa_enroll_confirm.html",
-        {"form": form, "secret_grouped": "", "provisioning_uri": ""},
+        {"form": form, "secret_grouped": "", "provisioning_uri": "", "qr_svg": ""},
         status=400,
     )
 

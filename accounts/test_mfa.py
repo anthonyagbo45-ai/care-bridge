@@ -14,7 +14,14 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
-from .mfa import decrypt_secret, encrypt_secret, generate_secret, totp_code
+from .mfa import (
+    decrypt_secret,
+    encrypt_secret,
+    generate_secret,
+    provisioning_qr_svg,
+    provisioning_uri,
+    totp_code,
+)
 from .models import MfaAuditEvent, User
 from .tests import PASSWORD, AccountFixture
 from .tokens import password_reset_token
@@ -113,6 +120,65 @@ class EnrollmentTests(MfaFixture):
         )
         # The enrolling session is verified and can use the app.
         self.assertEqual(self.client.get(reverse("care:case-list")).status_code, 200)
+
+    def test_enrollment_page_shows_qr_code_and_manual_key_privately(self):
+        self.client.force_login(self.doctor)
+        response = self.client.post(reverse("accounts:mfa-enroll"), {"password": PASSWORD})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response["Cache-Control"])
+        secret = (
+            re.search(rb"Secret key:</strong> <code>([A-Z2-7 ]+)</code>", response.content)
+            .group(1)
+            .decode()
+            .replace(" ", "")
+        )
+        # Inline SVG QR with an accessible name, manual key kept as fallback.
+        self.assertIn(b'class="mfa-qr"', response.content)
+        self.assertIn(b'role="img"', response.content)
+        self.assertIn(b'aria-label="QR code for authenticator app setup"', response.content)
+        self.assertIn(b"Enter a setup key", response.content)
+        # The QR on the page encodes exactly this user's provisioning URI.
+        expected = provisioning_qr_svg(provisioning_uri(self.doctor, secret))
+        self.assertIn(expected.encode(), response.content)
+        # The secret never appears in a URL-bearing attribute or external image.
+        for attr in re.findall(rb'(?:href|src)="([^"]*)"', response.content):
+            self.assertNotIn(secret.encode(), attr)
+            self.assertNotIn(b"otpauth", attr)
+        self.assertNotIn(b"<img", response.content)
+        qr_segment = response.content.split(b'class="mfa-qr"')[1].split(b"</div>")[0]
+        self.assertNotIn(b"<script", qr_segment)
+        self.assertNotIn(b"http://", qr_segment.replace(b"http://www.w3.org/2000/svg", b""))
+        self.assertNotIn(b"https://", qr_segment)
+
+    def test_qr_helper_is_deterministic_and_uri_specific(self):
+        import segno
+
+        uri = provisioning_uri(self.doctor, "JBSWY3DPEHPK3PXP")
+        svg = provisioning_qr_svg(uri)
+        self.assertEqual(svg, provisioning_qr_svg(uri))
+        other = provisioning_qr_svg(provisioning_uri(self.doctor, generate_secret()))
+        self.assertNotEqual(svg, other)
+        # Structure matches segno's matrix for the same URI (scale 4, border 4).
+        matrix = segno.make(uri, error="m").matrix
+        size = (len(matrix) + 8) * 4
+        self.assertIn(f'width="{size}" height="{size}"', svg)
+        self.assertIn('fill="#fff"', svg)
+        self.assertIn('stroke="#000"', svg)
+        with self.assertRaises(ValueError):
+            provisioning_qr_svg("https://example.test/?secret=JBSWY3DPEHPK3PXP")
+
+    def test_qr_enrollment_unavailable_to_anonymous_and_pending_mfa(self):
+        anonymous = self.client.post(reverse("accounts:mfa-enroll"), {"password": PASSWORD})
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertIn(reverse("login"), anonymous["Location"])
+        self.assertNotIn(b"mfa-qr", anonymous.content)
+
+        self.enroll_directly(self.doctor)
+        self.login(self.client, self.doctor)  # now pending MFA
+        pending = self.client.post(reverse("accounts:mfa-enroll"), {"password": PASSWORD})
+        self.assertEqual(pending.status_code, 302)
+        self.assertIn(reverse("accounts:mfa-challenge"), pending["Location"])
+        self.assertNotIn(b"mfa-qr", pending.content)
 
     def test_enrollment_code_cannot_be_replayed_at_login(self):
         secret, _codes = self.enroll_via_ui(self.client, self.doctor)

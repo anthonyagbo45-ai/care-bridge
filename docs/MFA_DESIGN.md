@@ -9,11 +9,13 @@ owner. User-facing instructions are in the README's MFA section.
 ## Implemented behaviour
 
 - TOTP (RFC 6238, SHA-1, 30-second step, 6 digits) using only the standard
-  library (`hmac`/`hashlib`/`secrets`); no new dependency. Any standard
-  authenticator app works via manual setup-key entry; the provisioning URI
-  (`otpauth://`, issuer "Care Bridge", account = user email) is shown once
-  at enrollment. There is no QR image (that would need a new dependency);
-  manual entry is the supported path.
+  library (`hmac`/`hashlib`/`secrets`). Any standard authenticator app
+  works: enrollment shows a QR code (inline SVG generated server-side with
+  segno, encoding the `otpauth://` provisioning URI, issuer "Care Bridge",
+  account = user email) plus the secret key for manual setup-key entry as
+  a no-camera fallback. The QR code, secret and URI are shown only in that
+  private, no-store enrollment response — never in a URL or external
+  image request.
 - Per-user 160-bit secret, stored only as AES-GCM ciphertext (existing
   `cryptography` dependency) under the dedicated `MFA_SECRET_KEY`
   environment key (base64url-encoded 32 bytes), never the report key and
@@ -77,4 +79,3 @@ has been tested.
 - How shared ward devices are handled: each named user needs their own
   authenticator or recovery codes; there is no shared-device exemption.
 - `MFA_SECRET_KEY` backup custody and a future rotation procedure.
-- Whether a QR code at enrollment is worth a new dependency.
