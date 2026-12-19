@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import Hospital, LocumLink, User
@@ -13,7 +14,7 @@ def _eligible_current(user, hospital=None):
     if not user or not user.is_active or not user.email_verified_at:
         return False
     if user.role == User.Role.DOCTOR:
-        return user.doctor_verified and user.hospital_id is None
+        return user.verification_current() and user.hospital_id is None
     if user.role == User.Role.STAFF and user.hospital_id:
         if hospital is None or hospital.pk != user.hospital_id:
             hospital = Hospital.objects.filter(pk=user.hospital_id).first()
@@ -33,6 +34,8 @@ def eligible(user):
 def active_links():
     """Current relationship queryset, also used by bounded background workers."""
     return LocumLink.objects.filter(
+        Q(doctor__doctor_verification_expires_at__isnull=True)
+        | Q(doctor__doctor_verification_expires_at__gt=timezone.now()),
         hospital__is_approved=True,
         doctor__role=User.Role.DOCTOR,
         doctor__hospital__isnull=True,

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Recovery codes{% endblock %}
+{% block content %}
+<section class="card form-card form-page">
+  <span class="eyebrow">ACCOUNT SECURITY</span>
+  <h1>{% if enrolled %}MFA is on — save your recovery codes{% else %}Your new recovery codes{% endif %}</h1>
+  <p>These codes are shown <strong>only now</strong>. Each works once if you lose your
+  authenticator. Store them somewhere safe and private — not in email or chat. Any previous
+  recovery codes no longer work.</p>
+  <div class="notice"><ul>
+    {% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}
+  </ul></div>
+  <a class="button button-primary" href="{{ continue_url }}">I have saved these codes — continue</a>
+</section>
+{% endblock %}

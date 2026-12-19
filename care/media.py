@@ -66,6 +66,7 @@ def _require_video(case):
         case.status != Case.Status.IN_REVIEW
         or case.review_mode != Case.ReviewMode.VIDEO
         or not case.consent_at
+        or case.consent_withdrawn
         or not case.video_consent_at
     ):
         raise PermissionDenied
@@ -298,6 +299,7 @@ def cleanup_sessions(limit=10):
             case__status=Case.Status.IN_REVIEW,
             case__review_mode=Case.ReviewMode.VIDEO,
             case__consent_at__isnull=False,
+            case__consent_withdrawn_at__isnull=True,
             case__video_consent_at__isnull=False,
             created_at__gt=deadline,
         )
@@ -325,6 +327,7 @@ def cleanup_sessions(limit=10):
                 and case.status == Case.Status.IN_REVIEW
                 and case.review_mode == Case.ReviewMode.VIDEO
                 and case.consent_at
+                and not case.consent_withdrawn
                 and case.video_consent_at
                 and active_link(case.hospital_id, case.doctor_id)
                 and session.created_at > timezone.now() - timedelta(hours=1)

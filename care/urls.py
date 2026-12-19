@@ -12,6 +12,12 @@ urlpatterns = [
     path("<uuid:case_id>/updates/", views.case_updates, name="case-updates"),
     path("<uuid:case_id>/actions/<slug:action>/", views.case_action, name="case-action"),
     path("<uuid:case_id>/respond/", views.case_respond, name="case-respond"),
+    path("<uuid:case_id>/correct/", views.case_correct, name="case-correct"),
+    path(
+        "<uuid:case_id>/withdraw-consent/",
+        views.case_withdraw_consent,
+        name="case-withdraw-consent",
+    ),
     path("<uuid:case_id>/reports/", media_views.upload, name="document-upload"),
     path("reports/<uuid:report_id>/download/", media_views.download, name="document-download"),
     path("reports/<uuid:report_id>/preview/", media_views.preview, name="document-preview"),

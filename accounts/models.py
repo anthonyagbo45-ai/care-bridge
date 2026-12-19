@@ -4,6 +4,7 @@ from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 from .managers import UserManager
 
@@ -39,6 +40,23 @@ class User(AbstractUser):
     registration_number = models.CharField(max_length=100, blank=True)
     doctor_verified = models.BooleanField(default=False)
     verification_reference = models.CharField(max_length=200, blank=True)
+    doctor_verified_at = models.DateTimeField(null=True, blank=True)
+    # Null means no expiry has been recorded yet. Existing verified doctors
+    # keep working after migration; the owner must set an expiry the next
+    # time they save that doctor's verification in the owner console.
+    doctor_verification_expires_at = models.DateTimeField(null=True, blank=True)
+    # MFA (TOTP). The secret is only ever stored AES-GCM-encrypted under the
+    # dedicated MFA_SECRET_KEY; see accounts/mfa.py. A pending secret belongs
+    # to an unfinished enrollment and grants no access by itself.
+    mfa_secret_ciphertext = models.TextField(blank=True, editable=False)
+    mfa_pending_secret_ciphertext = models.TextField(blank=True, editable=False)
+    mfa_pending_created_at = models.DateTimeField(null=True, blank=True, editable=False)
+    mfa_enabled_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # Highest TOTP counter ever accepted; codes at or below it are replays.
+    mfa_last_counter = models.BigIntegerField(null=True, blank=True, editable=False)
+    # Bumped when MFA is disabled or reset by the owner so other sessions
+    # (which carry the old version) stop being accepted.
+    mfa_session_version = models.PositiveIntegerField(default=0, editable=False)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
@@ -53,6 +71,25 @@ class User(AbstractUser):
             ),
         ]
 
+    @property
+    def mfa_enabled(self):
+        return bool(self.mfa_enabled_at and self.mfa_secret_ciphertext)
+
+    @property
+    def verification_expired(self):
+        return bool(
+            self.doctor_verified
+            and self.doctor_verification_expires_at
+            and self.doctor_verification_expires_at <= timezone.now()
+        )
+
+    def verification_current(self, now=None):
+        """True only for a verified doctor whose recorded expiry has not passed."""
+        if self.role != self.Role.DOCTOR or not self.doctor_verified:
+            return False
+        expires_at = self.doctor_verification_expires_at
+        return expires_at is None or expires_at > (now or timezone.now())
+
     def clean(self):
         super().clean()
         self.email = self.email.strip().lower()
@@ -60,6 +97,24 @@ class User(AbstractUser):
             raise ValidationError({"hospital": "Only hospital team members have a hospital."})
         if self.doctor_verified and self.role != self.Role.DOCTOR:
             raise ValidationError({"doctor_verified": "Only a doctor can be verified as a doctor."})
+        if self.role != self.Role.DOCTOR and (
+            self.doctor_verified_at or self.doctor_verification_expires_at
+        ):
+            raise ValidationError(
+                {"doctor_verified_at": "Only a doctor can have licence verification dates."}
+            )
+        if (
+            self.doctor_verified_at
+            and self.doctor_verification_expires_at
+            and self.doctor_verification_expires_at <= self.doctor_verified_at
+        ):
+            raise ValidationError(
+                {
+                    "doctor_verification_expires_at": (
+                        "Verification expiry must be after the verification time."
+                    )
+                }
+            )
 
     def save(self, *args, **kwargs):
         self.email = self.email.strip().lower()
@@ -104,3 +159,43 @@ class LocumLink(models.Model):
 
     def __str__(self):
         return f"{self.hospital} — {self.doctor} ({self.get_state_display()})"
+
+
+class MfaRecoveryCode(models.Model):
+    """Single-use MFA recovery code; only a salted password hash is stored."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mfa_recovery_codes")
+    code_hash = models.CharField(max_length=256, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"Recovery code for {self.user_id} ({'used' if self.used_at else 'unused'})"
+
+
+class MfaAuditEvent(models.Model):
+    """MFA lifecycle audit trail. Never contains secrets or codes."""
+
+    class Event(models.TextChoices):
+        ENROLLED = "ENROLLED", "MFA enrolled"
+        DISABLED = "DISABLED", "MFA disabled"
+        RECOVERY_REGENERATED = "RECOVERY_REGENERATED", "Recovery codes regenerated"
+        OWNER_RESET = "OWNER_RESET", "MFA reset by owner"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mfa_audit_events")
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="mfa_audit_actions"
+    )
+    event = models.CharField(max_length=24, choices=Event.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+
+    def __str__(self):
+        return f"{self.get_event_display()} for {self.user_id} at {self.created_at}"

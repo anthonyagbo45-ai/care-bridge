@@ -3,6 +3,7 @@ from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import login as auth_login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -18,11 +19,22 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import EmailAuthenticationForm, InviteDoctorForm, RegistrationForm
+from .forms import (
+    EmailAuthenticationForm,
+    InviteDoctorForm,
+    PasswordResetConfirmForm,
+    PasswordResetRequestForm,
+    RegistrationForm,
+)
 from .models import LocumLink, User
 from .services import change_link, eligible, invite_doctor
 from .throttles import account_throttle
-from .tokens import activation_token, valid_activation_token
+from .tokens import (
+    activation_token,
+    password_reset_token,
+    valid_activation_token,
+    valid_password_reset_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +69,34 @@ class SignInView(LoginView):
     template_name = "registration/login.html"
     authentication_form = EmailAuthenticationForm
     redirect_authenticated_user = True
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["mfa_expired"] = self.request.GET.get("mfa_expired") == "1"
+        return context
+
+    def form_valid(self, form):
+        # Password is only the first factor. Users with MFA enabled go to
+        # the challenge in a pending session that the MFA middleware keeps
+        # away from every app page; MFA_REQUIRED users without MFA must
+        # enroll first. Password reset never clears MFA, so a reset is
+        # always followed by this same challenge.
+        from .mfa_views import challenge_url, start_pending
+
+        user = form.get_user()
+        auth_login(self.request, user)
+        success_url = self.get_success_url()
+        if user.mfa_enabled:
+            start_pending(self.request, user)
+            return redirect(challenge_url(success_url))
+        self.request.session["mfa_version"] = user.mfa_session_version
+        self.request.session.pop("mfa_verified", None)
+        self.request.session.pop("mfa_pending_since", None)
+        if getattr(settings, "MFA_REQUIRED", False):
+            from urllib.parse import quote
+
+            return redirect(reverse("accounts:security") + "?next=" + quote(success_url, safe=""))
+        return redirect(success_url)
 
     def dispatch(self, request, *args, **kwargs):
         if request.method == "POST":
@@ -193,11 +233,19 @@ def _links_context(request, form=None):
         )
     elif is_doctor:
         links = LocumLink.objects.filter(doctor=user)
-        status = (
-            "Your doctor account is verified."
-            if allowed
-            else "Your doctor verification is awaiting owner review."
-        )
+        if allowed:
+            status = "Your doctor account is verified."
+            if user.doctor_verification_expires_at:
+                status += (
+                    f" Licence verification expires {user.doctor_verification_expires_at:%d %b %Y}."
+                )
+        elif user.verification_expired:
+            status = (
+                "Your licence verification has expired. Patient cases are paused "
+                "until the service owner re-verifies your registration."
+            )
+        else:
+            status = "Your doctor verification is awaiting owner review."
     else:
         raise PermissionDenied
     links = links.select_related("hospital", "doctor")
@@ -252,3 +300,100 @@ def link_action(request, link_id, action):
         return redirect("accounts:links")
     messages.success(request, "Hospital–doctor link updated.")
     return redirect("accounts:links")
+
+
+def _send_password_reset(request, user):
+    url = request.build_absolute_uri(
+        reverse(
+            "accounts:password-reset-confirm",
+            kwargs={
+                "uid": urlsafe_base64_encode(force_bytes(user.pk)),
+                "token": password_reset_token(user),
+            },
+        )
+    )
+    try:
+        send_mail(
+            "Reset your Care Bridge password",
+            "Use this link to choose a new Care Bridge password:\n\n"
+            f"{url}\n\nThis link expires in 1 hour and can be used once. "
+            "If you did not request a password reset, you can ignore this message; "
+            "your password will not change.",
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+        )
+    except Exception:
+        # Never confirm account existence or leak transport details.
+        logger.warning("Password reset delivery unavailable.")
+
+
+@private_page
+@sensitive_post_parameters()
+@require_http_methods(["GET", "POST"])
+def password_reset(request):
+    form = PasswordResetRequestForm(request.POST or None)
+    if request.method == "POST":
+        limited = account_throttle(request, "password-reset", request.POST.get("email", ""))
+        if limited is not None:
+            return limited
+        if form.is_valid():
+            user = User.objects.filter(
+                email__iexact=form.cleaned_data["email"],
+                is_active=True,
+                email_verified_at__isnull=False,
+            ).first()
+            if user:
+                _send_password_reset(request, user)
+            # Identical result whether or not the account exists.
+            return redirect("accounts:password-reset-done")
+    return render(request, "accounts/password_reset.html", {"form": form})
+
+
+@private_page
+@require_http_methods(["GET"])
+def password_reset_done(request):
+    return render(request, "accounts/password_reset_done.html")
+
+
+@private_page
+@sensitive_post_parameters()
+@require_http_methods(["GET", "POST"])
+def password_reset_confirm(request, uid, token):
+    user = _activation_user(uid)
+    valid = bool(
+        user
+        and user.is_active
+        and user.email_verified_at
+        and valid_password_reset_token(user, token)
+    )
+    form = PasswordResetConfirmForm(request.POST or None, user=user)
+    if request.method == "POST" and valid:
+        limited = account_throttle(request, "password-reset-confirm", user.email)
+        if limited is not None:
+            return limited
+        if form.is_valid():
+            with transaction.atomic():
+                locked = User.objects.select_for_update().get(pk=user.pk)
+                valid = bool(
+                    locked.is_active
+                    and locked.email_verified_at
+                    and valid_password_reset_token(locked, token)
+                )
+                if valid:
+                    locked.set_password(form.cleaned_data["password1"])
+                    # Consume this and every other outstanding email link.
+                    # Django session auth hashes derive from the password, so
+                    # existing sessions for this account stop being accepted.
+                    locked.email_token_version += 1
+                    locked.save(update_fields=["password", "email_token_version"])
+            if valid:
+                messages.success(
+                    request, "Your password has been reset. Sign in with your new password."
+                )
+                return redirect("login")
+    return render(
+        request,
+        "accounts/password_reset_confirm.html",
+        {"form": form, "reset_valid": valid},
+        status=200 if valid and request.method == "GET" else 400,
+    )

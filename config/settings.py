@@ -43,6 +43,8 @@ MIDDLEWARE = [
     "config.admin_security.OwnerLoginThrottleMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "config.middleware.PrivateHeadersMiddleware",
+    # Last, so PrivateHeadersMiddleware still wraps its redirects.
+    "accounts.middleware.MfaMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [
@@ -139,6 +141,24 @@ LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
 LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 LIVEKIT_EXPLICIT_ROOMS_CONFIRMED = flag("LIVEKIT_EXPLICIT_ROOMS_CONFIRMED")
 ACTIVATION_MAX_AGE = 24 * 60 * 60
+# MFA: dedicated key (base64url-encoded 32 bytes) encrypting TOTP secrets at
+# rest. It is never derived from DJANGO_SECRET_KEY or REPORT_ROOT_KEY. With
+# no valid key, accounts without MFA sign in normally but enrollment/TOTP
+# verification fail closed. MFA_REQUIRED=1 forces every account to enroll
+# before reaching the app; it requires a valid key (fail closed at startup).
+MFA_SECRET_KEY = os.environ.get("MFA_SECRET_KEY", "")
+MFA_REQUIRED = flag("MFA_REQUIRED")
+if MFA_REQUIRED:
+    import base64 as _base64
+
+    try:
+        _mfa_key = _base64.b64decode(MFA_SECRET_KEY.encode("ascii"), altchars=b"-_", validate=True)
+        if len(_mfa_key) != 32:
+            raise ValueError()
+    except (UnicodeError, ValueError) as exc:
+        raise ImproperlyConfigured(
+            "MFA_REQUIRED=1 needs MFA_SECRET_KEY set to a base64url-encoded 32-byte key."
+        ) from exc
 SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:8000").rstrip("/")
 LOGGING = {
     "version": 1,

@@ -3,6 +3,7 @@ from django.contrib.auth import password_validation
 from django.contrib.auth.forms import AuthenticationForm, UserChangeForm, UserCreationForm
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from .models import Hospital, User
 
@@ -112,4 +113,107 @@ class AdminUserChangeForm(UserChangeForm):
                 self.add_error(
                     "verification_reference", "Record your independent verification reference."
                 )
+            expires_at = data.get("doctor_verification_expires_at")
+            if not expires_at:
+                self.add_error(
+                    "doctor_verification_expires_at",
+                    "Record when this licence verification expires and must be re-checked.",
+                )
+            elif expires_at <= timezone.now():
+                self.add_error(
+                    "doctor_verification_expires_at",
+                    "Verification expiry must be in the future for a verified doctor. "
+                    "Re-verify the licence, or untick doctor verified.",
+                )
+        return data
+
+
+class MfaCodeForm(forms.Form):
+    code = forms.CharField(
+        label="Authenticator or recovery code",
+        max_length=32,
+        widget=forms.TextInput(
+            attrs={
+                "autofocus": True,
+                "autocomplete": "one-time-code",
+                "inputmode": "text",
+                "autocapitalize": "characters",
+                "spellcheck": "false",
+            }
+        ),
+        help_text="Enter the 6-digit code from your authenticator app, or a recovery code.",
+    )
+
+
+class MfaEnrollConfirmForm(forms.Form):
+    code = forms.CharField(
+        label="6-digit code from your authenticator app",
+        max_length=16,
+        widget=forms.TextInput(
+            attrs={
+                "autofocus": True,
+                "autocomplete": "one-time-code",
+                "inputmode": "numeric",
+                "spellcheck": "false",
+            }
+        ),
+    )
+
+
+class PasswordConfirmForm(forms.Form):
+    password = forms.CharField(
+        label="Your current password",
+        strip=False,
+        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "current-password"}),
+    )
+
+
+class MfaDisableForm(forms.Form):
+    password = forms.CharField(
+        label="Your current password",
+        strip=False,
+        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "current-password"}),
+    )
+    code = forms.CharField(
+        label="Authenticator or recovery code",
+        max_length=32,
+        widget=forms.TextInput(
+            attrs={"autocomplete": "one-time-code", "autocapitalize": "characters"}
+        ),
+    )
+
+
+class PasswordResetRequestForm(forms.Form):
+    email = forms.EmailField(label="Email address")
+
+    def clean_email(self):
+        return self.cleaned_data["email"].strip().lower()
+
+
+class PasswordResetConfirmForm(forms.Form):
+    password1 = forms.CharField(
+        label="New password",
+        strip=False,
+        widget=forms.PasswordInput(render_value=False),
+        help_text=password_validation.password_validators_help_text_html(),
+    )
+    password2 = forms.CharField(
+        label="Confirm new password",
+        strip=False,
+        widget=forms.PasswordInput(render_value=False),
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
+    def clean(self):
+        data = super().clean()
+        if data.get("password1") and data.get("password2"):
+            if data["password1"] != data["password2"]:
+                self.add_error("password2", "The passwords do not match.")
+            try:
+                password_validation.validate_password(data["password1"], self.user)
+            except ValidationError as exc:
+                self.add_error("password1", exc)
         return data

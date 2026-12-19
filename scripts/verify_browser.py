@@ -50,6 +50,8 @@ def main():
             DJANGO_DEBUG="1",
             DJANGO_SECRET_KEY=secrets.token_urlsafe(64),
             REPORT_ROOT_KEY=base64.urlsafe_b64encode(os.urandom(32)).decode(),
+            MFA_SECRET_KEY=base64.urlsafe_b64encode(os.urandom(32)).decode(),
+            MFA_REQUIRED="0",
             DATABASE_ENGINE="sqlite",
             PYTHONPATH=str(private) + os.pathsep + str(ROOT),
             PROOF_MANIFEST=str(private / "credentials.json"),

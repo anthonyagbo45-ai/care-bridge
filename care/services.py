@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from accounts.models import Hospital, LocumLink, User
 
-from .models import Case, CaseEvent, Response, VideoSession
+from .models import Case, CaseEvent, Response, ResponseCorrection, VideoSession
 
 
 class Conflict(Exception):
@@ -42,7 +42,7 @@ def _actor(user_id):
     if not user or not user.is_active or not user.email_verified_at:
         raise PermissionDenied
     if user.role == User.Role.DOCTOR:
-        if not user.doctor_verified or user.hospital_id:
+        if not user.verification_current() or user.hospital_id:
             raise PermissionDenied
     elif user.role != User.Role.STAFF or not user.hospital_id:
         raise PermissionDenied
@@ -60,6 +60,8 @@ def _active_doctor(doctor_id):
     # Other participants are a fresh snapshot; never acquire a second User lock
     # after the hospital lock, which would invert the shared lock order.
     return User.objects.filter(
+        Q(doctor_verification_expires_at__isnull=True)
+        | Q(doctor_verification_expires_at__gt=timezone.now()),
         pk=doctor_id,
         role=User.Role.DOCTOR,
         hospital__isnull=True,
@@ -112,6 +114,10 @@ def require_case(user_id, case_id, write=False):
     )
     if not case:
         raise PermissionDenied
+    if user.role == User.Role.DOCTOR and case.consent_withdrawn:
+        # Withdrawal ends the doctor's access to patient details, reports and
+        # video immediately. The hospital keeps its own record (below).
+        raise PermissionDenied
     # Hospital records remain visible to their own team after a locum link is
     # revoked. The doctor loses access immediately at this boundary.
     case.hospital = hospital
@@ -133,6 +139,7 @@ def authorized_list(user_id):
             cases = Case.objects.filter(hospital=hospital)
         else:
             cases = Case.objects.filter(
+                consent_withdrawn_at__isnull=True,
                 doctor=user,
                 hospital__is_approved=True,
                 hospital__locum_links__doctor=user,
@@ -221,6 +228,9 @@ def perform_action(user_id, case_id, action, *, video_consent=False):
             ):
                 raise Conflict("There is no new consultation to acknowledge.")
             case.status, case.acknowledged_at = Case.Status.ACKNOWLEDGED, now
+            ResponseCorrection.objects.filter(
+                response__case=case, acknowledged_at__isnull=True
+            ).update(acknowledged_at=now, acknowledged_by=user)
             event = CaseEvent.Event.ACKNOWLEDGED
         elif action == "request-video":
             if not doctor:
@@ -234,6 +244,8 @@ def perform_action(user_id, case_id, action, *, video_consent=False):
         elif action == "video-consent":
             if not staff:
                 raise PermissionDenied
+            if case.consent_withdrawn:
+                raise Conflict("Consent has been withdrawn for this case.")
             if case.status != Case.Status.IN_REVIEW or case.review_mode != Case.ReviewMode.VIDEO:
                 raise Conflict("Video consent is not currently requested.")
             if not video_consent:
@@ -255,6 +267,8 @@ def finalize_response(user_id, case_id, data):
             raise PermissionDenied
         if case.status != Case.Status.IN_REVIEW or Response.objects.filter(case=case).exists():
             raise Conflict("A final response cannot be added in the current case state.")
+        if case.consent_withdrawn:
+            raise Conflict("Consent has been withdrawn for this case.")
         if not case.consent_at or (
             case.age_years < 18 and case.consent_party != Case.ConsentParty.REPRESENTATIVE
         ):
@@ -280,3 +294,97 @@ def finalize_response(user_id, case_id, data):
         case.save(update_fields=["status", "updated_at"])
         CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.RESPONSE_ADDED)
         return response
+
+
+def add_correction(user_id, case_id, data):
+    """Append a correction to the doctor's own final response.
+
+    The original response is never edited. A correction returns the case to
+    RESPONDED so the hospital must acknowledge the corrected record, even if
+    it had already acknowledged the original.
+    """
+    with authorized_case(user_id, case_id) as (user, case, _link):
+        if user.role != User.Role.DOCTOR:
+            raise PermissionDenied
+        response = Response.objects.filter(case=case).first()
+        if (
+            not response
+            or response.doctor_id != user.pk
+            or case.status not in (Case.Status.RESPONDED, Case.Status.ACKNOWLEDGED)
+        ):
+            raise Conflict("A correction cannot be added in the current case state.")
+        if case.consent_withdrawn:
+            raise Conflict("Consent has been withdrawn for this case.")
+        if not data.get("attestation"):
+            raise ValidationError(
+                {"attestation": "Confirm that this correction is accurate and complete."}
+            )
+        if not user.check_password(data.get("current_password", "")):
+            raise ValidationError({"current_password": "The current password was not accepted."})
+        correction = ResponseCorrection(
+            response=response,
+            doctor=user,
+            reason=data.get("reason", ""),
+            correction=data.get("correction", ""),
+        )
+        correction.full_clean()
+        correction.save()
+        case.status = Case.Status.RESPONDED
+        case.acknowledged_at = None
+        case.save(update_fields=["status", "acknowledged_at", "updated_at"])
+        CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.CORRECTION_ADDED)
+        return correction
+
+
+def withdraw_consent(user_id, case_id, data):
+    """Record consent withdrawal and end further sharing with the doctor.
+
+    Conservative semantics: the hospital keeps its record (including any
+    response already given) and may still acknowledge or cancel it, but the
+    doctor immediately loses access to the case, reports and video, uploads
+    and video consent are blocked, and any active video session is ended
+    locally for provider cleanup by the worker. Withdrawal is recorded once
+    and cannot be undone in the app; re-consent needs a new case.
+    """
+    with authorized_case(user_id, case_id) as (user, case, _link):
+        if user.role != User.Role.STAFF:
+            raise PermissionDenied
+        if case.consent_withdrawn:
+            raise Conflict("Consent withdrawal has already been recorded for this case.")
+        if not data.get("confirmed"):
+            raise ValidationError(
+                {"confirmed": "Confirm that the patient or representative withdrew consent."}
+            )
+        method = data.get("method", "")
+        party = data.get("party", "")
+        if method not in Case.ConsentMethod.values or party not in Case.ConsentParty.values:
+            raise ValidationError("Record how, and by whom, consent was withdrawn.")
+        if case.age_years < 18 and party != Case.ConsentParty.REPRESENTATIVE:
+            raise ValidationError(
+                {"party": "Record withdrawal by a patient representative for a patient under 18."}
+            )
+        now = timezone.now()
+        case.consent_withdrawn_at = now
+        case.consent_withdrawal_method = method
+        case.consent_withdrawal_party = party
+        case.consent_withdrawal_note = (data.get("note") or "")[:2000]
+        case.consent_withdrawn_by = user
+        case.save(
+            update_fields=[
+                "consent_withdrawn_at",
+                "consent_withdrawal_method",
+                "consent_withdrawal_party",
+                "consent_withdrawal_note",
+                "consent_withdrawn_by",
+                "updated_at",
+            ]
+        )
+        active = VideoSession.objects.select_for_update().filter(case=case, ended_at__isnull=True)
+        for session in active:
+            session.ended_at = now
+            session.cleanup_state = VideoSession.CleanupState.PENDING
+            session.version += 1
+            session.save(update_fields=["ended_at", "cleanup_state", "version"])
+            CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.VIDEO_ENDED)
+        CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.CONSENT_WITHDRAWN)
+        return case

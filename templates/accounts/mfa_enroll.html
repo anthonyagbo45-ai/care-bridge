@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Set up MFA{% endblock %}
+{% block content %}
+<section class="card form-card form-page">
+  <span class="eyebrow">ACCOUNT SECURITY</span>
+  <h1>Set up multi-factor authentication</h1>
+  <p class="muted">Confirm your password first. You will then be shown a secret to add to your
+  authenticator app (Google Authenticator, Authy, Microsoft Authenticator or similar) and asked
+  for a 6-digit code to finish.</p>
+  {% if not mfa_key_configured %}
+    <div class="notice notice-waiting"><strong>Enrollment unavailable.</strong>
+    <p>The service owner has not configured MFA on this server yet (MFA_SECRET_KEY).</p></div>
+  {% endif %}
+  <form method="post" class="stack-form">{% csrf_token %}
+    {% if form.non_field_errors %}<div class="notice notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}</div>{% endfor %}
+    <button class="button button-primary" type="submit">Continue</button>
+  </form>
+  <p><a href="{% url 'accounts:security' %}">Back to account security</a></p>
+</section>
+{% endblock %}

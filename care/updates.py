@@ -9,7 +9,7 @@ import json
 from django.db.models import Count, Max
 from django.utils.crypto import salted_hmac
 
-from .models import Report, VideoSession
+from .models import Report, ResponseCorrection, VideoSession
 
 
 def _revision(user_id, scope, state):
@@ -31,12 +31,19 @@ def case_revision(user_id, case):
         .order_by("pk")
         .values_list("pk", "cleanup_state", "ended_at", "version")
     )
+    corrections = list(
+        ResponseCorrection.objects.filter(response__case=case)
+        .order_by("pk")
+        .values_list("pk", "acknowledged_at")
+    )
     state = [
         case.updated_at,
         case.status,
         case.review_mode,
         case.video_consent_at,
+        case.consent_withdrawn_at,
         reports,
         calls,
+        corrections,
     ]
     return _revision(user_id, str(case.pk), state)

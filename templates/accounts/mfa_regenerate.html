@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Regenerate recovery codes{% endblock %}
+{% block content %}
+<section class="card form-card form-page">
+  <span class="eyebrow">ACCOUNT SECURITY</span>
+  <h1>Regenerate recovery codes</h1>
+  <p class="muted">Confirm with your password and a current authenticator or recovery code.
+  Your existing recovery codes will stop working and a new set will be shown once.</p>
+  <form method="post" class="stack-form">{% csrf_token %}
+    {% if form.non_field_errors %}<div class="notice notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}</div>{% endfor %}
+    <button class="button button-primary" type="submit">Generate new codes</button>
+  </form>
+  <p><a href="{% url 'accounts:security' %}">Back to account security</a></p>
+</section>
+{% endblock %}

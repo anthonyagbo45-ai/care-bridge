@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Enter your code{% endblock %}
+{% block content %}
+<section class="card form-card form-page">
+  <span class="eyebrow">TWO-STEP SIGN-IN</span>
+  <h1>Enter your authentication code</h1>
+  <p class="muted">Your password was accepted. Enter the 6-digit code from your authenticator
+  app to finish signing in, or use one of your recovery codes.</p>
+  {% if not mfa_key_configured %}
+    <div class="notice notice-waiting"><strong>Authenticator codes are unavailable right now.</strong>
+    <p>Use a recovery code to sign in, then contact the service owner.</p></div>
+  {% endif %}
+  <form method="post" class="stack-form">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if form.non_field_errors %}<div class="notice notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}{% if field.help_text %}<div class="help-text">{{ field.help_text }}</div>{% endif %}</div>{% endfor %}
+    <button class="button button-primary" type="submit">Verify and sign in</button>
+  </form>
+  <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="button button-quiet" type="submit">Sign out instead</button></form>
+</section>
+{% endblock %}
