@@ -85,6 +85,7 @@ def video(request, case_id):
             "care/video.html",
             {
                 "case": case,
+                "reports": list(case.reports.all()),
                 "video_available": available,
                 "is_doctor": user.role == "DOCTOR",
                 "active_video": media.active_session(case),

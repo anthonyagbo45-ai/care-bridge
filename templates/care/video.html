@@ -3,8 +3,8 @@
 {% block title %}Video consultation · Care Bridge{% endblock %}
 {% block content %}
 <p><a href="{% url 'care:case-detail' case.id %}">← Back to consultation</a></p>
-<p><a href="{% url 'care:case-detail' case.id %}" target="_blank" rel="noopener">Open patient details and reports in another tab</a></p>
-<section class="card form-card">
+<div class="video-layout">
+<section class="card form-card video-main">
   <h1>Video consultation</h1>
   <p>Use video when the treating clinicians choose it. Follow onsite emergency and referral procedures whenever needed; do not wait for remote care.</p>
   {% if video_available %}
@@ -34,8 +34,67 @@
     <p role="status"><strong>Video is not configured.</strong> Written consultation remains available. A deployment owner must configure a private LiveKit service and confirm its explicit room policy before video can be used.</p>
   {% endif %}
 </section>
+
+<aside class="video-side-panel" aria-labelledby="side-panel-heading">
+  <h2 id="side-panel-heading" class="visually-hidden">Patient summary and reports</h2>
+  <section class="card" aria-labelledby="patient-summary-heading">
+    <div class="card-heading"><h2 id="patient-summary-heading">Patient summary</h2></div>
+    <div class="card-body">
+      <p class="report-name">{{ case.patient_name }}</p>
+      <p class="small muted">{{ case.age_years }} years old{% if case.patient_reference %}<span class="meta-divider">·</span>Reference {{ case.patient_reference }}{% endif %}</p>
+      <h3>Presenting complaint</h3>
+      <p>{{ case.presenting_complaint|linebreaksbr }}</p>
+      <dl class="vitals-grid vitals-grid-panel">
+        <div><dt>Blood pressure</dt><dd>{% if case.systolic_bp and case.diastolic_bp %}{{ case.systolic_bp }}/{{ case.diastolic_bp }} <small>mmHg</small>{% else %}<span class="not-supplied">Not supplied</span>{% endif %}</dd></div>
+        <div><dt>Pulse</dt><dd>{% if case.pulse_bpm %}{{ case.pulse_bpm }} <small>bpm</small>{% else %}<span class="not-supplied">Not supplied</span>{% endif %}</dd></div>
+        <div><dt>Respiratory rate</dt><dd>{% if case.respiratory_rate %}{{ case.respiratory_rate }} <small>/min</small>{% else %}<span class="not-supplied">Not supplied</span>{% endif %}</dd></div>
+        <div><dt>Temperature</dt><dd>{% if case.temperature_c %}{{ case.temperature_c|floatformat:'-1' }} <small>°C</small>{% else %}<span class="not-supplied">Not supplied</span>{% endif %}</dd></div>
+        <div><dt>Oxygen saturation</dt><dd>{% if case.spo2_percent %}{{ case.spo2_percent|floatformat:'-1' }} <small>%</small>{% else %}<span class="not-supplied">Not supplied</span>{% endif %}</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="video-reports-heading">
+    <div class="card-heading"><h2 id="video-reports-heading">Reports and test results</h2></div>
+    <div class="card-body">
+      <p class="small muted">View a report here beside the call. Files stay private and become viewable only after a successful malware scan.</p>
+      <ul class="report-list">
+        {% for report in reports %}
+        <li>
+          <div class="report-name">{{ report.display_name }}</div>
+          {% if report.state == 'CLEAN' %}
+          <span class="file-status file-clean">Scan passed</span>
+          <a class="report-download" href="{% url 'care:document-preview' report.id %}" target="_blank" rel="noopener" data-report-preview data-report-name="{{ report.display_name }}">View in panel<span class="visually-hidden"> {{ report.display_name }}</span></a>
+          <a class="report-download" href="{% url 'care:document-download' report.id %}">Download <span class="visually-hidden">{{ report.display_name }}</span><span aria-hidden="true">↓</span></a>
+          {% elif report.state == 'PENDING' %}
+          <span class="file-status">Waiting for malware scan · Download blocked</span>
+          {% elif report.state == 'UNAVAILABLE' %}
+          <span class="file-status file-blocked">Scanner unavailable · Download blocked</span>
+          {% else %}
+          <span class="file-status file-blocked">File rejected · Download blocked</span>
+          {% endif %}
+          <span class="small muted">{{ report.size_bytes|filesizeformat }}</span>
+        </li>
+        {% empty %}
+        <li class="report-empty">No reports attached.</li>
+        {% endfor %}
+      </ul>
+
+      <div id="report-preview" class="report-preview" hidden>
+        <div class="report-preview-heading">
+          <h3 id="report-preview-title">Report preview</h3>
+          <button class="button button-secondary button-small" type="button" id="report-preview-close">Close preview</button>
+        </div>
+        <iframe id="report-preview-frame" title="Report preview"></iframe>
+        <p class="small muted">If the preview does not display, use Download above. The preview is served privately and cannot be framed by other sites.</p>
+      </div>
+    </div>
+  </section>
+</aside>
+</div>
 {% endblock %}
 {% block extra_js %}
+<script src="{% static 'js/report-panel.js' %}" defer></script>
 {% if video_available %}
 <script src="{% static 'vendor/livekit/livekit-client.umd.js' %}" defer></script>
 <script src="{% static 'js/video.js' %}" defer></script>

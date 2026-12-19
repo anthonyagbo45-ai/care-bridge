@@ -49,6 +49,34 @@ For subsequent starts, activate `.venv` and run the server; no reinstallation
 or database reset is needed. Preserve `.env`, the database and encrypted report
 directory together. Losing `REPORT_ROOT_KEY` loses access to stored report bytes.
 
+## Run locally on Windows 11
+
+Install [Git for Windows](https://git-scm.com/download/win) and
+[Python 3.12](https://www.python.org/downloads/) (tick **"Add python.exe to
+PATH"** during setup). Then, in PowerShell:
+
+```powershell
+git clone https://github.com/anthonyagbo45-ai/care-bridge.git
+cd care-bridge
+py -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python scripts\setup_local.py
+python manage.py migrate
+python manage.py create_demo --confirm-fictional
+python manage.py runserver --nothreading
+```
+
+The `Set-ExecutionPolicy` line is needed once per PowerShell window so Windows
+allows the virtual-environment activation script; it affects only that window.
+When activation works the prompt starts with `(.venv)`. Open
+**http://127.0.0.1:8000/** and sign in with the demo accounts above, using the
+password printed by `create_demo`. Leave the PowerShell window open while using
+the app; Ctrl+C stops the server. For the notification worker, open a second
+PowerShell window, `cd care-bridge`, activate the venv the same way, and run
+`python manage.py process_tasks --watch`.
+
 ## Try the main journey
 
 1. Sign in as the hospital and choose **New case**.
@@ -261,8 +289,68 @@ results use controlled test doubles; they are not real antivirus evidence.
 
 ## Video calls
 
-Written consultations work without a media provider. Real video requires a
-private LiveKit service and HTTPS. Set these values privately in `.env`:
+Written consultations work without a media provider. There are two ways to
+configure video: a local LiveKit server on your own machine for fictional
+demonstration data, or a private LiveKit service over HTTPS for real use.
+
+### Local video on Windows 11 (fictional data only)
+
+`python scripts\setup_local.py` also generates the local LiveKit settings:
+it appends `LIVEKIT_URL=ws://127.0.0.1:7880`,
+`LIVEKIT_API_URL=http://127.0.0.1:7880`, a generated API key/secret and
+`LIVEKIT_EXPLICIT_ROOMS_CONFIRMED=1` to `.env`, and writes the matching
+server config to `livekit.local.yaml` (loopback bind, `room.auto_create:
+false` so join tokens can never recreate an ended room, RTC TCP 7881 and
+UDP 50000-60000). Existing values are never overwritten, and both files are
+gitignored because they contain the secret. Plain `ws://`/`http://` LiveKit
+addresses are accepted **only** for loopback hosts while `DJANGO_DEBUG=1`;
+any other host, or DEBUG off, still requires `wss://`/`https://`.
+
+1. Download `livekit_1.14.1_windows_amd64.zip` from the official
+   [LiveKit releases](https://github.com/livekit/livekit/releases/tag/v1.14.1)
+   (a newer 1.x release is fine), unzip it, and put `livekit-server.exe` in
+   the `care-bridge` folder.
+2. In a PowerShell window in that folder, start LiveKit **first** and leave
+   it running:
+
+   ```powershell
+   .\livekit-server.exe --config livekit.local.yaml
+   ```
+
+   If Windows Firewall asks, allow access on private networks. The server
+   listens on 127.0.0.1:7880 (signalling/API), TCP 7881 and UDP 50000-60000
+   (media, with TCP fallback).
+3. In a second PowerShell window, activate the venv and start Django
+   (`python manage.py runserver --nothreading`). Restart Django after running
+   `setup_local.py`, because `.env` is read at startup. Optionally run
+   `python manage.py process_tasks --watch` in a third window; it also
+   retries video-room cleanup.
+4. In the app: as the hospital, create a case with review type **Video** and
+   tick the video-consent box; as the doctor (second browser profile),
+   accept the case, open it, choose **Open video controls**, then **Start
+   and join video** and allow camera/microphone. As the hospital, open the
+   case and choose **Open video consultation**, then **Join video**. The
+   reports/test results panel sits beside the call; a scan-passed report
+   opens in the panel without reloading the call.
+
+Troubleshooting: "Video is not configured" means Django did not see the
+LiveKit settings — re-run `python scripts\setup_local.py` and restart
+Django. If joining fails, check the LiveKit window is still running and was
+started before you clicked join. On one machine both profiles share one
+camera/microphone: use headphones, mute one side to avoid echo, and if the
+second profile cannot open the camera, that is a device-sharing limit, not
+an app error — try a phone on the same network only with a properly
+configured (non-loopback) deployment, never by exposing this local setup.
+Camera/microphone permission is per browser profile; check the browser's
+site settings for `127.0.0.1` if no prompt appears.
+
+On Linux the same flow works with the `livekit_1.14.1_linux_amd64.tar.gz`
+release asset: `./livekit-server --config livekit.local.yaml`.
+
+### Production video
+
+Real video requires a private LiveKit service and HTTPS. Set these values
+privately in `.env`:
 
 ```text
 LIVEKIT_URL=wss://your-approved-livekit-host
@@ -273,22 +361,40 @@ LIVEKIT_EXPLICIT_ROOMS_CONFIRMED=1
 ```
 
 Set the confirmation only after your operator has verified that rooms cannot
-be automatically recreated by old join tokens. Rooms allow two participants,
-use opaque identifiers and short-lived join tokens, and disable recording in
-this app. Secrets stay on the server. No public meeting link is used.
+be automatically recreated by old join tokens (`room.auto_create: false`).
+A real deployment also needs TURN for participants behind restrictive NATs,
+managed secrets, and monitoring. The local setup above is for fictional
+data only and must not be exposed to a network.
+
+Rooms allow two participants, use opaque identifiers and short-lived join
+tokens, and disable recording in this app. Secrets stay on the server. No
+public meeting link is used.
 
 After the doctor accepts a case, the doctor can request video and the
-clinical team records its separate consent. The doctor starts the room; the hospital joins. Patient
-details and approved reports can open in another tab while video continues.
+clinical team records its separate consent. The doctor starts the room; the
+hospital joins. The video page has a side panel beside the call (stacked
+below it on small screens) showing the patient summary — name, reference,
+age, presenting complaint and vitals — and the reports/test results list. A
+report that has passed its malware scan can be viewed in an embedded preview
+inside the panel without leaving or reloading the call, or downloaded;
+reports still waiting for a scan, with an unavailable scanner, or rejected
+stay blocked with the reason shown, exactly as on the case page. The preview
+is served privately and its content-security policy only allows this site
+itself to frame it. The panel is shown whether or not a video provider is
+configured, so the layout can be checked locally before LiveKit is set up.
 Either side can end the session. Failed provider cleanup remains visible and
 blocks finalizing the response until cleanup succeeds. Run the worker above
 while testing calls. Sessions expire after one hour.
 
-No live provider has been configured or tested as part of the fictional browser
-proof. The unconfigured state is displayed honestly. Camera, microphone, audio,
-two-device connectivity and provider cleanup still need testing with your chosen
-service. A written reply remains possible when no call was started; it must
-accurately document what was assessed and any limitations.
+A local LiveKit server (v1.14.1) was run against this app during
+development: the room was explicitly created through the API, join tokens
+were issued for the doctor and hospital and refused for an outsider, a token
+for a never-created room was rejected by the server (explicit rooms), and
+ending the session deleted the room. Media peer-connection, camera,
+microphone, two-device connectivity and TURN/NAT behaviour still need
+testing on real devices; see `docs/VERIFICATION.md`. A written reply remains
+possible when no call was started; it must accurately document what was
+assessed and any limitations.
 
 ## Development checks
 

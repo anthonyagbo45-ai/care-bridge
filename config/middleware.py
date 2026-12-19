@@ -16,9 +16,18 @@ class PrivateHeadersMiddleware:
         for value in (settings.LIVEKIT_URL, settings.LIVEKIT_API_URL):
             try:
                 parsed = urlsplit(value)
+                _ = parsed.port
             except (ValueError, TypeError):
                 continue
-            if parsed.scheme in {"wss", "https"} and parsed.netloc and not parsed.username:
+            if not parsed.netloc or parsed.username or parsed.password:
+                continue
+            # Mirror care.media._url_allowed: plain ws/http origins are
+            # listed only for a loopback LiveKit server while DEBUG is on.
+            if parsed.scheme in {"wss", "https"} or (
+                parsed.scheme in {"ws", "http"}
+                and (parsed.hostname or "").lower() in {"127.0.0.1", "localhost", "::1"}
+                and settings.DEBUG
+            ):
                 connections.append(f"{parsed.scheme}://{parsed.netloc}")
         response.setdefault(
             "Content-Security-Policy",

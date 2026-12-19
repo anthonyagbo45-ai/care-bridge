@@ -25,6 +25,33 @@ class MediaError(Exception):
     """A fixed public error without provider details or credentials."""
 
 
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _url_allowed(value, secure_scheme, plain_scheme):
+    """Secure schemes anywhere; plain schemes only to loopback in DEBUG.
+
+    The plain-scheme allowance exists solely for a LiveKit server running on
+    the developer's own machine (see scripts/setup_local.py). It can never
+    point at a network host, and it disappears when DEBUG is off, so a
+    production deployment still requires wss/https.
+    """
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except (ValueError, TypeError):
+        return False
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return False
+    if parsed.scheme == secure_scheme:
+        return True
+    return (
+        parsed.scheme == plain_scheme
+        and parsed.hostname.lower() in LOOPBACK_HOSTS
+        and bool(getattr(settings, "DEBUG", False))
+    )
+
+
 def configured():
     if not getattr(settings, "LIVEKIT_EXPLICIT_ROOMS_CONFIRMED", False):
         return False
@@ -35,21 +62,10 @@ def configured():
         for name in ("LIVEKIT_URL", "LIVEKIT_API_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
     ):
         return False
-    for name, scheme in (("LIVEKIT_URL", "wss"), ("LIVEKIT_API_URL", "https")):
-        try:
-            parsed = urlsplit(getattr(settings, name))
-            if (
-                parsed.scheme != scheme
-                or not parsed.hostname
-                or parsed.username
-                or parsed.password
-                or parsed.query
-                or parsed.fragment
-            ):
-                return False
-            _ = parsed.port
-        except (ValueError, TypeError):
-            return False
+    if not _url_allowed(settings.LIVEKIT_URL, "wss", "ws"):
+        return False
+    if not _url_allowed(settings.LIVEKIT_API_URL, "https", "http"):
+        return False
     try:
         from livekit import api  # noqa: F401
     except ImportError:
