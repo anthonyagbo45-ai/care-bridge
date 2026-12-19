@@ -437,4 +437,10 @@ class LinkViewAndAdminTests(AccountFixture):
         self.assertFalse(hospital_admin.has_change_permission(request, self.hospital))
         request.user = get_user_model().objects.create_superuser("owner@example.invalid", PASSWORD)
         self.assertTrue(hospital_admin.has_change_permission(request, self.hospital))
-        self.assertFalse(any(model._meta.app_label == "care" for model in admin.site._registry))
+        # Clinical records have no admin. The only care model registered is
+        # the privacy-safe notification outbox (no patient content), and it
+        # is read-only for the owner.
+        care_models = {
+            model.__name__ for model in admin.site._registry if model._meta.app_label == "care"
+        }
+        self.assertEqual(care_models, {"NotificationOutbox"})

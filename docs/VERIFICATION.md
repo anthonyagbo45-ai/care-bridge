@@ -141,3 +141,30 @@ checks, `makemigrations --check --dry-run`, Ruff lint/format checks and
 `git diff --check` also passed. The browser proof was not re-run in this pass, and no real
 authenticator device, live deployment, or mandatory-rollout result is
 claimed; MFA remains optional until the owner sets `MFA_REQUIRED=1`.
+
+## Email notifications pass — 19 December 2026
+
+Implemented locally on branch `feature/email-notifications` (not pushed),
+after syncing the checkout to the merged `main` (PR #1, merge commit
+`53e7468`) and confirming the 133-test baseline. Privacy-safe email
+notifications use a transactional outbox (`NotificationOutbox`) created in
+the same transaction as each case event and drained by the existing
+`process_tasks` worker: new case, accepted, declined, consultation ready,
+correction added, video requested, video consent recorded, consent
+withdrawn and case cancelled. Emails contain no patient details, hospital
+notices go to the case creator only, authorization is re-checked at send
+time (stale notices are skipped; generic withdrawal/cancellation notices
+still send), users can opt out under Account security, and
+`NOTIFICATIONS_ENABLED=0` is a kill switch.
+
+Observed locally with `DJANGO_SETTINGS_MODULE=config.test_settings`:
+152 tests passed (133 before this pass plus 19 new notification tests
+covering queueing per event/recipient, privacy of subject/body, dedupe,
+rollback queueing nothing, worker send/mark-sent, SMTP-failure backoff and
+give-up, send-time skipping for disabled/deactivated/revoked/expired
+recipients, withdrawal/cancellation still sending, the preference toggle,
+and `process_tasks` integration). Django system checks,
+`makemigrations --check --dry-run`, Ruff lint/format checks and
+`git diff --check` also passed. The browser proof was not re-run in this
+pass, and no real SMTP delivery is claimed; that still needs deployment
+verification with the worker running.

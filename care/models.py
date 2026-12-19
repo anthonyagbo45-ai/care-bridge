@@ -251,6 +251,61 @@ class Report(models.Model):
         ordering = ["created_at"]
 
 
+class NotificationOutbox(models.Model):
+    """Privacy-safe email notification queued with its triggering event.
+
+    Created in the same transaction as the case event, then drained by the
+    ``process_tasks`` worker. It deliberately stores no patient or clinical
+    content: only the kind, recipient, case link and delivery bookkeeping.
+    """
+
+    class Kind(models.TextChoices):
+        NEW_CASE = "NEW_CASE", "New case assigned"
+        CASE_ACCEPTED = "CASE_ACCEPTED", "Case accepted"
+        CASE_DECLINED = "CASE_DECLINED", "Case declined"
+        RESPONSE_READY = "RESPONSE_READY", "Consultation ready"
+        CORRECTION_ADDED = "CORRECTION_ADDED", "Correction added"
+        CONSENT_WITHDRAWN = "CONSENT_WITHDRAWN", "Consent withdrawn"
+        CASE_CANCELLED = "CASE_CANCELLED", "Case cancelled"
+        VIDEO_REQUESTED = "VIDEO_REQUESTED", "Video requested"
+        VIDEO_CONSENT = "VIDEO_CONSENT", "Video consent recorded"
+
+    class State(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        SENT = "SENT", "Sent"
+        FAILED = "FAILED", "Failed"
+        SKIPPED = "SKIPPED", "Skipped"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notifications"
+    )
+    case = models.ForeignKey(
+        Case, on_delete=models.PROTECT, null=True, blank=True, related_name="notifications"
+    )
+    # One row per logical event/recipient; repeated actions cannot queue a
+    # second copy. Corrections include the correction id in the key.
+    dedupe_key = models.CharField(max_length=200, unique=True, editable=False)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    # Exception class name only; transport messages can contain addresses.
+    last_error = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["state", "next_attempt_at", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"Notification {self.kind} ({self.state})"
+
+
 class VideoSession(models.Model):
     class CleanupState(models.TextChoices):
         PENDING = "PENDING", "Pending"

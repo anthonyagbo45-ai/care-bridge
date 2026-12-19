@@ -37,6 +37,9 @@ class User(AbstractUser):
     )
     email_verified_at = models.DateTimeField(null=True, blank=True)
     email_token_version = models.PositiveIntegerField(default=0, editable=False)
+    # Privacy-safe case notifications (no patient details by email). Users
+    # can turn these off from Account security; see care/notifications.py.
+    email_notifications_enabled = models.BooleanField(default=True)
     registration_number = models.CharField(max_length=100, blank=True)
     doctor_verified = models.BooleanField(default=False)
     verification_reference = models.CharField(max_length=200, blank=True)

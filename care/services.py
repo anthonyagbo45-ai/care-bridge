@@ -9,7 +9,8 @@ from django.utils import timezone
 
 from accounts.models import Hospital, LocumLink, User
 
-from .models import Case, CaseEvent, Response, ResponseCorrection, VideoSession
+from .models import Case, CaseEvent, NotificationOutbox, Response, ResponseCorrection, VideoSession
+from .notifications import queue_notification
 
 
 class Conflict(Exception):
@@ -188,6 +189,7 @@ def create_case(user_id, data):
         case.full_clean()
         case.save()
         CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.CREATED)
+        queue_notification(NotificationOutbox.Kind.NEW_CASE, case, doctor.pk, user.pk)
         return case
 
 
@@ -258,6 +260,15 @@ def perform_action(user_id, case_id, action, *, video_consent=False):
             raise PermissionDenied
         case.save()
         CaseEvent.objects.create(case=case, actor=user, event=event)
+        notify = {
+            "accept": (NotificationOutbox.Kind.CASE_ACCEPTED, case.created_by_id),
+            "decline": (NotificationOutbox.Kind.CASE_DECLINED, case.created_by_id),
+            "cancel": (NotificationOutbox.Kind.CASE_CANCELLED, case.doctor_id),
+            "request-video": (NotificationOutbox.Kind.VIDEO_REQUESTED, case.created_by_id),
+            "video-consent": (NotificationOutbox.Kind.VIDEO_CONSENT, case.doctor_id),
+        }.get(action)
+        if notify:
+            queue_notification(notify[0], case, notify[1], user.pk)
         return case
 
 
@@ -293,6 +304,9 @@ def finalize_response(user_id, case_id, data):
         case.status = Case.Status.RESPONDED
         case.save(update_fields=["status", "updated_at"])
         CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.RESPONSE_ADDED)
+        queue_notification(
+            NotificationOutbox.Kind.RESPONSE_READY, case, case.created_by_id, user.pk
+        )
         return response
 
 
@@ -333,6 +347,13 @@ def add_correction(user_id, case_id, data):
         case.acknowledged_at = None
         case.save(update_fields=["status", "acknowledged_at", "updated_at"])
         CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.CORRECTION_ADDED)
+        queue_notification(
+            NotificationOutbox.Kind.CORRECTION_ADDED,
+            case,
+            case.created_by_id,
+            user.pk,
+            dedupe_suffix=str(correction.pk),
+        )
         return correction
 
 
@@ -387,4 +408,5 @@ def withdraw_consent(user_id, case_id, data):
             session.save(update_fields=["ended_at", "cleanup_state", "version"])
             CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.VIDEO_ENDED)
         CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.CONSENT_WITHDRAWN)
+        queue_notification(NotificationOutbox.Kind.CONSENT_WITHDRAWN, case, case.doctor_id, user.pk)
         return case

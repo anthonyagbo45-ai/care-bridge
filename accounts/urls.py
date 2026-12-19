@@ -17,6 +17,11 @@ urlpatterns = [
         name="password-reset-confirm",
     ),
     path("security/", mfa_views.security, name="security"),
+    path(
+        "security/notifications/",
+        views.notification_preference,
+        name="notification-preference",
+    ),
     path("security/mfa/enroll/", mfa_views.mfa_enroll, name="mfa-enroll"),
     path(
         "security/mfa/enroll/confirm/",
