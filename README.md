@@ -69,6 +69,24 @@ The app does not promise that a doctor is online or will respond within a
 particular time. The hospital remains responsible for monitoring pending cases
 and using its agreed cover/escalation arrangements.
 
+## Searching and filtering cases
+
+The inbox can be searched by patient name or hospital reference (partial,
+case-insensitive) and filtered by status, review type, assigned doctor
+(hospital view) or hospital (doctor view), and creation date range, with a
+**Needs my attention** quick view and newest/oldest/recently-updated sorting.
+Results are paginated 20 per page with a result count and an active-filter
+summary. Search and filters only ever narrow the cases your account is
+already authorized to see.
+
+The search term is a patient identifier, so it is submitted by POST and kept
+in your server-side session: it never appears in the page address, browser
+history, pagination links or request logs. The non-sensitive filters travel
+in the address so a filtered view can be paged through. Use **Clear search**
+or **Clear all** to remove the stored term. Date filters use Africa/Lagos
+calendar days. The open-page update check still watches your whole inbox, so
+a change to a case outside the current filter can still prompt a refresh.
+
 ## Updates without losing your place
 
 The case inbox and consultation page check for changes about every 15 seconds

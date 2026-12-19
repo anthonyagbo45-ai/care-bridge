@@ -189,3 +189,27 @@ Django system checks, `makemigrations --check --dry-run`, Ruff lint/format
 checks and `git diff --check` also passed. The browser proof was not
 re-run in this pass, and scanning with a real authenticator device is not
 claimed.
+
+## Case search and filters pass — 19 December 2026
+
+Implemented locally on branch `feature/case-search-filters` (not pushed),
+after syncing the checkout to the merged `main` (PR #3, merge commit
+`e538f6c`) and confirming the 155-test baseline. The inbox now searches by
+patient name/reference and filters by status, review type, doctor/hospital,
+creation date range (Africa/Lagos days), a needs-my-attention quick view and
+sorting, over the existing 20-per-page pagination. The search term is
+submitted by POST and stored only in the server-side session, so it appears
+in no URL, pagination link or request log; filters only narrow the existing
+authorized scope, and the inbox update marker still covers the whole
+authorized inbox.
+
+Observed locally with `DJANGO_SETTINGS_MODULE=config.test_settings`:
+171 tests passed (155 before this pass plus 16 new tests covering
+name/reference search, term absence from redirect and pagination URLs,
+clear search/all, cross-hospital and other-doctor isolation,
+consent-withdrawn and revoked-link exclusion, each filter and combinations,
+invalid values, Lagos date boundaries, scoped person choices, pagination,
+sorting, empty states, pending-MFA blocking and update-marker stability).
+Django system checks, `makemigrations --check --dry-run`, Ruff lint/format
+checks and `git diff --check` also passed. The browser proof was not
+re-run in this pass.
