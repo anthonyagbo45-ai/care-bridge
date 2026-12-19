@@ -213,3 +213,71 @@ sorting, empty states, pending-MFA blocking and update-marker stability).
 Django system checks, `makemigrations --check --dry-run`, Ruff lint/format
 checks and `git diff --check` also passed. The browser proof was not
 re-run in this pass.
+
+## Video reports side panel pass — 19 December 2026
+
+Implemented locally on branch `feature/video-reports-panel` (not pushed),
+from merged `main` (PR #4, merge commit `34fffd6`, 171 tests). The video
+consultation page is now two-column on desktop (call area plus a side panel,
+stacking on small screens). The panel shows the patient summary (name,
+reference, age, presenting complaint, vitals) and the reports/test results
+list with the same scan-state rules as the case page: only scan-passed
+reports get preview/download links. A clean report opens in an embedded
+same-origin iframe preview inside the panel via progressive-enhancement
+JavaScript (without JavaScript the link opens the preview in a new tab), so
+the call page is not left or reloaded. No CSP change was needed: the page
+policy already allows same-origin framing via `default-src 'self'`, and the
+preview response keeps `frame-ancestors 'self'` with sandboxing. The panel
+renders whether or not LiveKit is configured; video start/token/end,
+consent gating and page authorization are unchanged. Windows 11 PowerShell
+run instructions were added to the README alongside the Linux ones.
+
+Observed locally with `DJANGO_SETTINGS_MODULE=config.test_settings`:
+177 tests passed (171 before this pass plus 6 new tests covering panel
+summary/vitals/reports for hospital and doctor, non-clean states blocked
+without links, cross-hospital/other-doctor isolation, consent-withdrawn and
+revoked-link exclusion, panel presence with video unconfigured, preview
+authorization and CSP, and pending-MFA blocking). Django system checks,
+`makemigrations --check --dry-run`, Ruff lint/format checks and
+`git diff --check` also passed. A live LiveKit call, real camera/microphone
+and the in-browser preview rendering were not verified in this pass.
+
+## Local LiveKit pass — 19 December 2026
+
+Implemented locally on branch `feature/video-reports-panel` (not pushed),
+on top of the reports side panel (177 tests). Plain `ws://`/`http://`
+LiveKit URLs are now accepted only when the host is loopback
+(127.0.0.1/localhost/::1) **and** Django DEBUG is on; non-loopback hosts
+and DEBUG-off still require `wss://`/`https://`, and the CSP `connect-src`
+mirrors exactly that rule. `scripts/setup_local.py` now also appends the
+local LiveKit settings to `.env` (never overwriting existing values;
+a non-local/production LiveKit configuration is left untouched) and writes
+a gitignored `livekit.local.yaml` with matching generated credentials,
+loopback bind, port 7880, RTC TCP 7881, UDP 50000-60000, loopback ICE
+candidate and TCP fallback enabled, and `room.auto_create: false`
+(explicit rooms; key verified against the server binary's own help).
+
+Observed locally: the official LiveKit server **v1.14.1** Linux amd64
+release asset was downloaded from GitHub, its SHA-256 matched the release
+`checksums.txt`, and it was run with a scratch generated config (the demo
+`.env`/database were not touched). Against a scratch Django database with
+fictional accounts: `media.configured()` was true with the loopback
+ws/http URLs in DEBUG; a video case session was started and the room was
+explicitly created through the LiveKit API; join tokens were issued for
+the assigned doctor and the hospital user and refused
+(`PermissionDenied`) for an outsider doctor; both participants' signaling
+reached the server (RTC sessions started server-side); a valid token for a
+never-created room was rejected by the server with 404 "requested room
+does not exist", proving explicit rooms; ending the session returned
+cleanup `DONE` and the server then listed zero rooms.
+
+Not proven: the media peer-connection did not complete in this sandbox
+because outbound UDP `sendto` is prohibited here (verified directly:
+`PermissionError`), so no audio/video media flowed; the Python RTC SDK
+also does not exercise the browser client's ICE-TCP fallback. Real
+camera/microphone, two-browser-profile and two-device calls, and TURN/NAT
+behaviour remain to be tested on John's Windows 11 machine using the
+README's local LiveKit steps (official `livekit_1.14.1_windows_amd64.zip`
+asset confirmed present in the same release). The `livekit` RTC SDK
+(1.4.0) was installed into the local venv only for this proof; it is not
+a project dependency.
