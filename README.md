@@ -142,6 +142,51 @@ or **Clear all** to remove the stored term. Date filters use Africa/Lagos
 calendar days. The open-page update check still watches your whole inbox, so
 a change to a case outside the current filter can still prompt a refresh.
 
+## Urgency and response-time escalation
+
+Every case has an urgency chosen by the hospital on **New case**:
+**Routine**, **Urgent** or **Critical**. Critical means an immediate
+threat to life or limb: follow onsite emergency procedures first — this
+app does not replace emergency care, and no target below is a promise
+that a doctor will respond in time.
+
+| Urgency | Accept within | Respond within |
+| --- | --- | --- |
+| Critical | 10 minutes | 30 minutes |
+| Urgent | 30 minutes | 2 hours |
+| Routine | 4 hours | 24 hours |
+
+Accept-by runs from when the case is assigned (or reassigned);
+respond-by runs from acceptance. Operators can tune the targets with
+the `*_ACCEPT_MINUTES` / `*_RESPOND_MINUTES` settings in `.env.example`.
+
+The `process_tasks` worker (which must be running, see Email
+notifications) checks waiting cases: at the target it emails the doctor
+a reminder; at twice the target it escalates — emailing both the doctor
+and the hospital user who created the case — and the case is flagged
+**Escalated** in the inbox and on the case page. Each stage fires once
+per assignment; if the worker first sees a case already past escalation,
+only the escalation is sent. Emails stay privacy-safe: they include the
+urgency level (not patient-identifying) and no name, reference or
+clinical detail, and they are skipped at send time if the case has been
+accepted, answered, cancelled, consent-withdrawn, or the doctor's link
+or licence is no longer current. Turning email notifications off stops
+the emails, but the in-app overdue/escalated flags still show.
+
+The inbox shows an urgency badge, waiting time and overdue state, can be
+filtered by urgency, and **Needs my attention** puts critical and
+overdue cases first. Hospital staff can raise or lower urgency while a
+case is waiting (audited; the doctor is notified; timers keep running
+from assignment/acceptance — raising resets the reminder stages for the
+tighter target). Staff can also **reassign** a case that is awaiting
+acceptance — including one the doctor declined — to another linked,
+verified doctor: the previous doctor loses access immediately and gets a
+generic notice, timers restart, and the off-duty acknowledgement rule
+applies to the new doctor. Consent-withdrawn cases cannot be
+reassigned. The case page shows targets, waiting/escalation state and a
+timeline of case events.
+
+
 ## Updates without losing your place
 
 The case inbox and consultation page check for changes about every 15 seconds
@@ -165,7 +210,7 @@ closed-browser case, but they also do not guarantee a response time.
 Care Bridge emails the person who needs to act next, so a closed browser does
 not hide a waiting case. For patient privacy these emails **never contain
 patient details** — no name, reference, complaint, vitals or report names —
-only a generic line and a sign-in link.
+only a generic line, the urgency level where relevant, and a sign-in link.
 
 | Event | Emailed to |
 | --- | --- |
@@ -176,6 +221,10 @@ only a generic line and a sign-in link.
 | Video requested by the doctor | Hospital user who created the case |
 | Video consent recorded | Assigned doctor |
 | Consent withdrawn | Assigned doctor (generic; links to the inbox) |
+| Urgency changed | Assigned doctor |
+| Case reassigned away | Previous doctor (generic; links to the inbox) |
+| Accept/respond reminder (target passed) | Assigned doctor |
+| Accept/respond escalation (2× target) | Assigned doctor and hospital case creator |
 | Case cancelled | Assigned doctor (generic; links to the inbox) |
 
 Hospital notifications go to the case creator only, not every staff member,

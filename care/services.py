@@ -12,6 +12,7 @@ from accounts.models import Hospital, LocumLink, User
 
 from .models import Case, CaseEvent, NotificationOutbox, Response, ResponseCorrection, VideoSession
 from .notifications import queue_notification
+from .urgency import URGENCY_RANK
 
 
 class Conflict(Exception):
@@ -33,6 +34,7 @@ CASE_FIELDS = (
     "temperature_c",
     "spo2_percent",
     "review_mode",
+    "urgency",
     "consent_method",
     "consent_party",
 )
@@ -201,6 +203,7 @@ def create_case(user_id, data):
             off_duty_acknowledged_at=now
             if availability.status == OFF_DUTY and acknowledged
             else None,
+            assigned_at=now,
             consent_at=now,
             video_consent_at=now if data.get("video_consent") else None,
             **{field: data[field] for field in CASE_FIELDS if field in data},
@@ -208,7 +211,13 @@ def create_case(user_id, data):
         case.full_clean()
         case.save()
         CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.CREATED)
-        queue_notification(NotificationOutbox.Kind.NEW_CASE, case, doctor.pk, user.pk)
+        queue_notification(
+            NotificationOutbox.Kind.NEW_CASE,
+            case,
+            doctor.pk,
+            user.pk,
+            dedupe_suffix=now.isoformat(),
+        )
         return case
 
 
@@ -223,6 +232,9 @@ def perform_action(user_id, case_id, action, *, video_consent=False):
             if case.status != Case.Status.PENDING:
                 raise Conflict("This case is no longer awaiting acceptance.")
             case.status, case.accepted_at = Case.Status.IN_REVIEW, now
+            # The respond clock starts now with fresh escalation stages.
+            case.respond_reminder_at = None
+            case.respond_escalated_at = None
             event = CaseEvent.Event.ACCEPTED
         elif action == "decline":
             if not doctor:
@@ -428,4 +440,158 @@ def withdraw_consent(user_id, case_id, data):
             CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.VIDEO_ENDED)
         CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.CONSENT_WITHDRAWN)
         queue_notification(NotificationOutbox.Kind.CONSENT_WITHDRAWN, case, case.doctor_id, user.pk)
+        return case
+
+
+def change_urgency(user_id, case_id, urgency):
+    """Hospital staff raise or lower urgency on a waiting case.
+
+    Both directions are allowed and audited; the doctor is notified.
+    Timers always recompute from the original assignment/acceptance
+    timestamps. Raising urgency resets the current phase's escalation
+    stages so the tighter target can remind/escalate afresh; lowering
+    keeps markers so stages never repeat. Doctors cannot change urgency.
+    """
+    with authorized_case(user_id, case_id) as (user, case, _link):
+        if user.role != User.Role.STAFF:
+            raise PermissionDenied
+        if urgency not in Case.Urgency.values:
+            raise ValidationError({"urgency": "Choose a valid urgency level."})
+        if case.consent_withdrawn:
+            raise Conflict("Consent has been withdrawn for this case.")
+        if case.status not in (Case.Status.PENDING, Case.Status.IN_REVIEW):
+            raise Conflict("Urgency can only change while the case is waiting.")
+        if urgency == case.urgency:
+            raise ValidationError({"urgency": "The case already has this urgency."})
+        raised = URGENCY_RANK[urgency] > URGENCY_RANK[case.urgency]
+        case.urgency = urgency
+        update_fields = ["urgency", "updated_at"]
+        if raised:
+            if case.status == Case.Status.PENDING:
+                case.accept_reminder_at = None
+                case.accept_escalated_at = None
+                update_fields += ["accept_reminder_at", "accept_escalated_at"]
+            else:
+                case.respond_reminder_at = None
+                case.respond_escalated_at = None
+                update_fields += ["respond_reminder_at", "respond_escalated_at"]
+        case.save(update_fields=update_fields)
+        CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.URGENCY_CHANGED)
+        queue_notification(
+            NotificationOutbox.Kind.URGENCY_CHANGED,
+            case,
+            case.doctor_id,
+            user.pk,
+            dedupe_suffix=f"{timezone.now().isoformat()}:{urgency}",
+        )
+        return case
+
+
+def reassign_case(user_id, case_id, data):
+    """Move a pending (or declined) case to another linked doctor.
+
+    The previous doctor loses access immediately and gets a generic
+    notice; the new doctor gets the new-case notification; timers and
+    escalation stages reset for the new assignment epoch. Declined cases
+    revive to PENDING. Consent-withdrawn cases cannot be reassigned.
+    Locks are taken in the shared order: actor, hospital, both locum
+    links (by doctor id), then the case.
+    """
+    with transaction.atomic():
+        user = _actor(user_id)
+        if user.role != User.Role.STAFF:
+            raise PermissionDenied
+        scope = Case.objects.filter(pk=case_id).values("hospital_id", "doctor_id").first()
+        if not scope or user.hospital_id != scope["hospital_id"]:
+            raise PermissionDenied
+        hospital = _hospital(scope["hospital_id"])
+        selected = data.get("doctor")
+        new_doctor_id = getattr(selected, "pk", selected)
+        try:
+            new_doctor_id = int(new_doctor_id)
+        except (TypeError, ValueError):
+            raise PermissionDenied from None
+        if new_doctor_id == scope["doctor_id"]:
+            raise ValidationError({"doctor": "Choose a different doctor to reassign to."})
+        links = {
+            link.doctor_id: link
+            for link in LocumLink.objects.select_for_update()
+            .filter(hospital=hospital, doctor_id__in=[scope["doctor_id"], new_doctor_id])
+            .order_by("doctor_id")
+        }
+        new_link = links.get(new_doctor_id)
+        new_doctor = _active_doctor(new_doctor_id)
+        if (
+            not new_link
+            or new_link.state != LocumLink.State.ACTIVE
+            or not new_link.accepted_at
+            or not new_doctor
+        ):
+            raise PermissionDenied
+        case = (
+            Case.objects.select_for_update()
+            .filter(pk=case_id, hospital_id=hospital.pk, doctor_id=scope["doctor_id"])
+            .first()
+        )
+        if not case:
+            raise PermissionDenied
+        if case.consent_withdrawn:
+            raise Conflict("Consent has been withdrawn for this case.")
+        if case.status not in (Case.Status.PENDING, Case.Status.DECLINED):
+            raise Conflict("Only a case awaiting acceptance can be reassigned.")
+        now = timezone.now()
+        availability = availability_for_doctor_id(new_doctor.pk, now)
+        acknowledged = bool(data.get("off_duty_acknowledged"))
+        if availability.status == OFF_DUTY and not acknowledged:
+            raise ValidationError(
+                {
+                    "off_duty_acknowledged": (
+                        "This doctor is off duty. Confirm you understand they "
+                        "may not respond promptly, or choose another doctor."
+                    )
+                }
+            )
+        previous_doctor_id = case.doctor_id
+        case.doctor = new_doctor
+        case.status = Case.Status.PENDING
+        case.assigned_at = now
+        case.accepted_at = None
+        case.accept_reminder_at = None
+        case.accept_escalated_at = None
+        case.respond_reminder_at = None
+        case.respond_escalated_at = None
+        case.doctor_availability_at_send = availability.status
+        case.off_duty_acknowledged_at = (
+            now if availability.status == OFF_DUTY and acknowledged else None
+        )
+        case.save(
+            update_fields=[
+                "doctor",
+                "status",
+                "assigned_at",
+                "accepted_at",
+                "accept_reminder_at",
+                "accept_escalated_at",
+                "respond_reminder_at",
+                "respond_escalated_at",
+                "doctor_availability_at_send",
+                "off_duty_acknowledged_at",
+                "updated_at",
+            ]
+        )
+        CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.REASSIGNED)
+        queue_notification(
+            NotificationOutbox.Kind.CASE_REASSIGNED,
+            case,
+            previous_doctor_id,
+            user.pk,
+            dedupe_suffix=now.isoformat(),
+        )
+        queue_notification(
+            NotificationOutbox.Kind.NEW_CASE,
+            case,
+            new_doctor.pk,
+            user.pk,
+            dedupe_suffix=now.isoformat(),
+        )
         return case
