@@ -202,3 +202,90 @@ class MfaAuditEvent(models.Model):
 
     def __str__(self):
         return f"{self.get_event_display()} for {self.user_id} at {self.created_at}"
+
+
+class DoctorAvailability(models.Model):
+    """A doctor's manual availability status.
+
+    Resolution against recurring on-call windows lives in
+    ``accounts.availability``: an unexpired manual status wins, then an
+    active on-call window, then off duty (if the doctor has windows) or
+    "not set" (if they have never set anything).
+    """
+
+    class Status(models.TextChoices):
+        AVAILABLE = "AVAILABLE", "Available"
+        BUSY = "BUSY", "Busy"
+        OFF_DUTY = "OFF_DUTY", "Off duty"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    doctor = models.OneToOneField(User, on_delete=models.CASCADE, related_name="availability")
+    status = models.CharField(max_length=10, choices=Status.choices)
+    # Null means the manual status stands until the doctor changes it.
+    status_until = models.DateTimeField(null=True, blank=True)
+    # Short operational note (e.g. "in theatre"). Doctors are warned in the
+    # UI never to put patient details here; linked hospitals can read it.
+    note = models.CharField(max_length=120, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def clean(self):
+        super().clean()
+        if self.doctor_id and self.doctor.role != User.Role.DOCTOR:
+            raise ValidationError({"doctor": "Only a doctor can set availability."})
+
+    def __str__(self):
+        return f"Availability for {self.doctor_id}: {self.get_status_display()}"
+
+
+class OnCallWindow(models.Model):
+    """A recurring weekly on-call window, in Africa/Lagos local time.
+
+    ``end_time`` earlier than ``start_time`` means the window crosses
+    midnight into the next day (e.g. Friday 19:00 to Saturday 07:00).
+    """
+
+    class Weekday(models.IntegerChoices):
+        MONDAY = 0, "Monday"
+        TUESDAY = 1, "Tuesday"
+        WEDNESDAY = 2, "Wednesday"
+        THURSDAY = 3, "Thursday"
+        FRIDAY = 4, "Friday"
+        SATURDAY = 5, "Saturday"
+        SUNDAY = 6, "Sunday"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    doctor = models.ForeignKey(User, on_delete=models.CASCADE, related_name="on_call_windows")
+    weekday = models.PositiveSmallIntegerField(choices=Weekday.choices)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["weekday", "start_time", "end_time", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["doctor", "weekday", "start_time", "end_time"],
+                name="accounts_unique_on_call_window",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(start_time=models.F("end_time")),
+                name="accounts_on_call_window_nonempty",
+            ),
+        ]
+
+    @property
+    def crosses_midnight(self):
+        return self.end_time < self.start_time
+
+    def clean(self):
+        super().clean()
+        if self.doctor_id and self.doctor.role != User.Role.DOCTOR:
+            raise ValidationError({"doctor": "Only a doctor can have on-call windows."})
+        if self.start_time and self.end_time and self.start_time == self.end_time:
+            raise ValidationError({"end_time": "The end time must differ from the start time."})
+
+    def __str__(self):
+        return (
+            f"On call {self.get_weekday_display()} "
+            f"{self.start_time:%H:%M}–{self.end_time:%H:%M} for {self.doctor_id}"
+        )

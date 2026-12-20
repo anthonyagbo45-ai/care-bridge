@@ -2,6 +2,7 @@ from django import forms
 from django.db.models import Q
 from django.utils import timezone
 
+from accounts.availability import effective_availability
 from accounts.models import LocumLink, User
 
 from .models import Case, Response
@@ -10,7 +11,12 @@ from .services import CASE_FIELDS, RESPONSE_FIELDS
 
 class DoctorChoiceField(forms.ModelChoiceField):
     def label_from_instance(self, user):
-        return f"{user.get_full_name() or user.email} · {user.registration_number}"
+        name = user.get_full_name() or user.email
+        if user.registration_number:
+            name = f"{name} · {user.registration_number}"
+        effective = getattr(user, "effective_availability", None) or effective_availability(user)
+        name = f"{name} — {effective.label}"
+        return name
 
 
 class CaseForm(forms.ModelForm):
@@ -23,6 +29,12 @@ class CaseForm(forms.ModelForm):
     )
     video_consent = forms.BooleanField(
         required=False, label="I confirm consent for a video consultation has been recorded."
+    )
+    # Required by the service only when the chosen doctor is off duty at
+    # submit time; never a hard block on sending.
+    off_duty_acknowledged = forms.BooleanField(
+        required=False,
+        label=("I understand this doctor is off duty and may not respond promptly."),
     )
 
     class Meta:
@@ -47,20 +59,36 @@ class CaseForm(forms.ModelForm):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
+        self.doctor_availability = {}
         if user.role == User.Role.STAFF and user.hospital_id:
-            self.fields["doctor"].queryset = User.objects.filter(
-                Q(doctor_verification_expires_at__isnull=True)
-                | Q(doctor_verification_expires_at__gt=timezone.now()),
-                role=User.Role.DOCTOR,
-                is_active=True,
-                doctor_verified=True,
-                email_verified_at__isnull=False,
-                hospital__isnull=True,
-                locum_links__hospital_id=user.hospital_id,
-                locum_links__hospital__is_approved=True,
-                locum_links__state=LocumLink.State.ACTIVE,
-                locum_links__accepted_at__isnull=False,
-            ).order_by("first_name", "email")
+            self.fields["doctor"].queryset = (
+                User.objects.filter(
+                    Q(doctor_verification_expires_at__isnull=True)
+                    | Q(doctor_verification_expires_at__gt=timezone.now()),
+                    role=User.Role.DOCTOR,
+                    is_active=True,
+                    doctor_verified=True,
+                    email_verified_at__isnull=False,
+                    hospital__isnull=True,
+                    locum_links__hospital_id=user.hospital_id,
+                    locum_links__hospital__is_approved=True,
+                    locum_links__state=LocumLink.State.ACTIVE,
+                    locum_links__accepted_at__isnull=False,
+                )
+                .prefetch_related("availability", "on_call_windows")
+                .order_by("first_name", "email")
+            )
+            # For the off-duty acknowledgement / busy warning in the
+            # template. The service re-checks at submit time regardless.
+            self.doctor_availability = {}
+            for doctor in self.fields["doctor"].queryset:
+                effective = effective_availability(doctor)
+                doctor.effective_availability = effective
+                self.doctor_availability[str(doctor.pk)] = {
+                    "status": effective.status,
+                    "label": effective.label,
+                    "note": effective.note,
+                }
 
     def clean(self):
         cleaned = super().clean()

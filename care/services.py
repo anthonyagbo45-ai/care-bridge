@@ -7,6 +7,7 @@ from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from accounts.availability import OFF_DUTY, availability_for_doctor_id
 from accounts.models import Hospital, LocumLink, User
 
 from .models import Case, CaseEvent, NotificationOutbox, Response, ResponseCorrection, VideoSession
@@ -178,10 +179,28 @@ def create_case(user_id, data):
                 {"video_consent": "Confirm consent for video before requesting it."}
             )
         now = timezone.now()
+        # Re-check availability at submit time: it may have changed since
+        # the form was loaded. Off duty requires an explicit acknowledgement
+        # but is never a hard block; busy/available/on-call/not-set need none.
+        availability = availability_for_doctor_id(doctor.pk, now)
+        acknowledged = bool(data.get("off_duty_acknowledged"))
+        if availability.status == OFF_DUTY and not acknowledged:
+            raise ValidationError(
+                {
+                    "off_duty_acknowledged": (
+                        "This doctor is off duty. Confirm you understand they "
+                        "may not respond promptly, or choose another doctor."
+                    )
+                }
+            )
         case = Case(
             hospital=hospital,
             created_by=user,
             doctor=doctor,
+            doctor_availability_at_send=availability.status,
+            off_duty_acknowledged_at=now
+            if availability.status == OFF_DUTY and acknowledged
+            else None,
             consent_at=now,
             video_consent_at=now if data.get("video_consent") else None,
             **{field: data[field] for field in CASE_FIELDS if field in data},

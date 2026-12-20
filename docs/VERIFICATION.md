@@ -281,3 +281,36 @@ README's local LiveKit steps (official `livekit_1.14.1_windows_amd64.zip`
 asset confirmed present in the same release). The `livekit` RTC SDK
 (1.4.0) was installed into the local venv only for this proof; it is not
 a project dependency.
+
+## Doctor availability / on-call pass — 19 December 2026
+
+Implemented locally on branch `feature/doctor-availability` (not pushed), on
+top of merged PR #5 (185 tests). Doctors set a manual status
+(Available/Busy/Off duty, optional until — 1h/4h/end of day/custom
+Africa/Lagos time — plus a short note with a no-patient-details warning)
+and recurring weekly on-call windows, including overnight windows
+crossing midnight. Effective status resolution: unexpired manual status,
+then active window ("On call"), then off duty if the doctor has windows,
+else "Availability not set". Hospitals see the status only for doctors
+with an active link (doctor picker, Doctors page, inbox, case page).
+Sending to an off-duty doctor requires a server-enforced acknowledgement
+re-checked at submit time, recorded on the case with the status at send
+time; it is never a hard block and the notification still queues. Busy
+warns without a checkbox. The demo doctor is seeded Available. This pass
+also removed a duplicated filter/inbox block that had shipped in the
+case-list template in PR #4.
+
+Observed locally: 16 new tests in `care/test_availability.py` cover
+resolution (manual over window, expired manual fallback, overnight
+window, Lagos timezone boundary), doctor-only access, window validation
+(duplicate, empty, delete-own-only), pending-MFA block, active-link-only
+visibility, picker labels, off-duty acknowledgement
+required/enforced/recorded with notification still queued, busy/not-set
+no-friction paths, status changing between form load and submit, and
+case-detail/inbox badges. Full suite: 201 tests pass.
+
+Not proven: browser rendering of the new page/badges and the
+progressive-enhancement JavaScript on the case form (the acknowledgement
+checkbox is visible and server-enforced without JavaScript), and real
+doctors keeping their status current — availability is self-reported and
+does not guarantee a response time.

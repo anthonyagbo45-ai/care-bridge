@@ -97,6 +97,33 @@ The app does not promise that a doctor is online or will respond within a
 particular time. The hospital remains responsible for monitoring pending cases
 and using its agreed cover/escalation arrangements.
 
+## Doctor availability and on-call
+
+Doctors set their availability on the **Availability** page: a manual status
+(**Available**, **Busy** or **Off duty**, optionally until a chosen time —
+1 hour, 4 hours, end of today, or a specific Africa/Lagos time — with a
+short note such as "in theatre"; never put patient details in the note),
+plus recurring weekly on-call windows. A window whose end is earlier than
+its start crosses midnight (for example Friday 19:00 to Saturday 07:00).
+
+The status hospitals see is resolved in this order: an unexpired manual
+status wins; otherwise an active on-call window shows **On call**;
+otherwise a doctor who has windows shows **Off duty** outside them; a
+doctor who has set nothing shows **Availability not set**. All times are
+Africa/Lagos time.
+
+Only hospitals with an active link to the doctor can see this status: in
+the doctor picker on **New case**, on the **Doctors** page, in the inbox
+and on the case page. Sending a case to an off-duty doctor is never
+blocked — the only locum may still be the right choice — but the sender
+must tick an explicit acknowledgement that the doctor may not respond
+promptly. Availability is re-checked when the case is submitted (it may
+have changed since the form loaded), the doctor's status at send time and
+any acknowledgement are recorded on the case, and the notification email
+is still sent. A busy doctor shows a warning but needs no acknowledgement.
+Availability is self-reported: it does not promise the doctor is online or
+will respond within a particular time.
+
 ## Searching and filtering cases
 
 The inbox can be searched by patient name or hospital reference (partial,

@@ -4,7 +4,7 @@ from django.db import transaction
 
 from .forms import AdminUserChangeForm, AdminUserCreationForm
 from .mfa import audit, clear_mfa, delete_user_sessions
-from .models import Hospital, MfaAuditEvent, User
+from .models import DoctorAvailability, Hospital, MfaAuditEvent, OnCallWindow, User
 
 admin.site.site_header = "Care Bridge owner"
 admin.site.site_title = "Care Bridge"
@@ -153,3 +153,27 @@ class MfaAuditEventAdmin(OwnerOnlyAdmin, admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+class ReadOnlyOwnerAdmin(OwnerOnlyAdmin, admin.ModelAdmin):
+    """Doctor-controlled records the owner may inspect but not edit."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(DoctorAvailability)
+class DoctorAvailabilityAdmin(ReadOnlyOwnerAdmin):
+    list_display = ("doctor", "status", "status_until", "updated_at")
+    list_filter = ("status",)
+    readonly_fields = ("id", "doctor", "status", "status_until", "note", "updated_at")
+
+
+@admin.register(OnCallWindow)
+class OnCallWindowAdmin(ReadOnlyOwnerAdmin):
+    list_display = ("doctor", "weekday", "start_time", "end_time")
+    list_filter = ("weekday",)
+    readonly_fields = ("id", "doctor", "weekday", "start_time", "end_time", "created_at")
