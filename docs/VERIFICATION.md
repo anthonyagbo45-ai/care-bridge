@@ -314,3 +314,59 @@ progressive-enhancement JavaScript on the case form (the acknowledgement
 checkbox is visible and server-enforced without JavaScript), and real
 doctors keeping their status current — availability is self-reported and
 does not guarantee a response time.
+
+## Urgency + response-time escalation pass — 20 December 2026
+
+Implemented locally on branch `feature/urgency-escalation` (not pushed),
+on top of merged PR #6 (201 tests). Cases carry Routine/Urgent/Critical
+urgency (existing cases default Routine; `assigned_at` backfilled from
+creation, `accepted_at` from the earliest ACCEPTED audit event).
+Targets: Critical 10m/30m, Urgent 30m/2h, Routine 4h/24h
+(accept/respond), env-tunable. The `process_tasks` worker runs the
+escalation engine before draining the outbox: stage 1 reminder to the
+doctor at the target, stage 2 escalation to doctor + hospital case
+creator at twice the target, each once per assignment/acceptance epoch
+(stage markers set in the queueing transaction, per-case row locks;
+first sight past stage 2 escalates without a late reminder). Emails
+include the urgency level only; send-time rechecks skip
+accepted/responded/cancelled/withdrawn/revoked/licence-expired/opted-out
+recipients. Hospital staff can raise/lower urgency on waiting cases
+(audited, doctor notified, timers from original assignment/acceptance,
+raising resets stages) and reassign pending or declined cases to
+another linked verified doctor (previous doctor loses access
+immediately, generic notice, timers reset, off-duty acknowledgement
+enforced; consent-withdrawn blocked). Inbox/detail show urgency badges,
+waiting/overdue labels, targets, escalation state and a case timeline;
+urgency filter added; Needs-my-attention orders critical/overdue first.
+
+Observed locally: 27 new tests in `care/test_urgency_escalation.py`
+cover target computation, creation/change permissions and audit,
+stage timing before/at/after with explicit worker `now`, once-only
+stages and reruns, skip conditions, opted-out and revoked-link
+handling, email privacy (urgency present, patient details absent),
+reassignment access/notifications/timer reset/off-duty
+acknowledgement/declined revival, filter/ordering/badges/timeline, and
+pending-MFA block. Full suite: 228 tests pass (201 existing + 27 new).
+
+Not proven: browser rendering of badges/forms, real SMTP delivery of
+reminder/escalation mail, worker scheduling in deployment (escalation
+only fires while `process_tasks` runs), and whether the default targets
+fit real clinical cover arrangements — they are configurable service
+targets, not guarantees.
+
+## Landing page redesign (2026-12-20)
+
+The sign-in page is now a Webflow-style landing page built natively in
+Django templates/CSS/JS (no external fonts, CDN or Webflow account, so it
+works offline and under the existing CSP): hero with Ken Burns motion
+imagery of African doctors (`static/img/landing/*.svg`, optimized to
+~220 KB total), floating glass status cards, capability marquee,
+scroll-reveal feature sections, how-it-works steps, security section and
+CTA. The sign-in form, CSRF, errors and account links are unchanged and
+work without JavaScript; all animation is disabled under
+`prefers-reduced-motion`. Observed: 4 new tests in
+`accounts/test_landing.py` (imagery/sections/form render, assets exist,
+reduced-motion CSS/JS present, no inline styles or external assets, CSP
+intact, valid/invalid sign-in). Not proven: visual rendering in a real
+browser (sandbox screenshots blocked) — check on Windows, including
+mobile widths.

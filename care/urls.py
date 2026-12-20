@@ -13,6 +13,8 @@ urlpatterns = [
     path("<uuid:case_id>/updates/", views.case_updates, name="case-updates"),
     path("<uuid:case_id>/actions/<slug:action>/", views.case_action, name="case-action"),
     path("<uuid:case_id>/respond/", views.case_respond, name="case-respond"),
+    path("<uuid:case_id>/urgency/", views.case_urgency, name="case-urgency"),
+    path("<uuid:case_id>/reassign/", views.case_reassign, name="case-reassign"),
     path("<uuid:case_id>/correct/", views.case_correct, name="case-correct"),
     path(
         "<uuid:case_id>/withdraw-consent/",

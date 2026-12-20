@@ -19,6 +19,32 @@ class DoctorChoiceField(forms.ModelChoiceField):
         return name
 
 
+def eligible_doctors(user, exclude_id=None):
+    """Linked, verified, licence-current doctors for this hospital."""
+    if user.role != User.Role.STAFF or not user.hospital_id:
+        return User.objects.none()
+    queryset = (
+        User.objects.filter(
+            Q(doctor_verification_expires_at__isnull=True)
+            | Q(doctor_verification_expires_at__gt=timezone.now()),
+            role=User.Role.DOCTOR,
+            is_active=True,
+            doctor_verified=True,
+            email_verified_at__isnull=False,
+            hospital__isnull=True,
+            locum_links__hospital_id=user.hospital_id,
+            locum_links__hospital__is_approved=True,
+            locum_links__state=LocumLink.State.ACTIVE,
+            locum_links__accepted_at__isnull=False,
+        )
+        .prefetch_related("availability", "on_call_windows")
+        .order_by("first_name", "email")
+    )
+    if exclude_id is not None:
+        queryset = queryset.exclude(pk=exclude_id)
+    return queryset
+
+
 class CaseForm(forms.ModelForm):
     doctor = DoctorChoiceField(queryset=User.objects.none(), label="Hired locum doctor")
     consent_confirmed = forms.BooleanField(
@@ -59,28 +85,20 @@ class CaseForm(forms.ModelForm):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["urgency"].initial = Case.Urgency.ROUTINE
+        # Optional for backward-compatible submissions; defaults to Routine.
+        self.fields["urgency"].required = False
+        self.fields["urgency"].help_text = (
+            "Routine: accept within 4 hours, respond within 24 hours. "
+            "Urgent: 30 minutes / 2 hours. Critical: 10 minutes / 30 minutes. "
+            "Critical means an immediate threat to life or limb: follow onsite "
+            "emergency procedures first — this app does not replace emergency care."
+        )
         self.doctor_availability = {}
         if user.role == User.Role.STAFF and user.hospital_id:
-            self.fields["doctor"].queryset = (
-                User.objects.filter(
-                    Q(doctor_verification_expires_at__isnull=True)
-                    | Q(doctor_verification_expires_at__gt=timezone.now()),
-                    role=User.Role.DOCTOR,
-                    is_active=True,
-                    doctor_verified=True,
-                    email_verified_at__isnull=False,
-                    hospital__isnull=True,
-                    locum_links__hospital_id=user.hospital_id,
-                    locum_links__hospital__is_approved=True,
-                    locum_links__state=LocumLink.State.ACTIVE,
-                    locum_links__accepted_at__isnull=False,
-                )
-                .prefetch_related("availability", "on_call_windows")
-                .order_by("first_name", "email")
-            )
+            self.fields["doctor"].queryset = eligible_doctors(user)
             # For the off-duty acknowledgement / busy warning in the
             # template. The service re-checks at submit time regardless.
-            self.doctor_availability = {}
             for doctor in self.fields["doctor"].queryset:
                 effective = effective_availability(doctor)
                 doctor.effective_availability = effective
@@ -92,6 +110,8 @@ class CaseForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        if not cleaned.get("urgency"):
+            cleaned["urgency"] = Case.Urgency.ROUTINE
         if cleaned.get("review_mode") == Case.ReviewMode.VIDEO and not cleaned.get("video_consent"):
             self.add_error("video_consent", "Confirm recorded consent before requesting video.")
         return cleaned
@@ -165,3 +185,19 @@ class ConsentWithdrawalForm(forms.Form):
             "and cannot be undone in this app."
         )
     )
+
+
+class UrgencyChangeForm(forms.Form):
+    urgency = forms.ChoiceField(choices=Case.Urgency.choices, label="Urgency")
+
+
+class ReassignForm(forms.Form):
+    doctor = DoctorChoiceField(queryset=User.objects.none(), label="Reassign to doctor")
+    off_duty_acknowledged = forms.BooleanField(
+        required=False,
+        label="I understand this doctor is off duty and may not respond promptly.",
+    )
+
+    def __init__(self, *args, user, current_doctor_id=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["doctor"].queryset = eligible_doctors(user, exclude_id=current_doctor_id)

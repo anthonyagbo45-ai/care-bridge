@@ -125,6 +125,34 @@ EMAIL_TIMEOUT = 5
 # Privacy-safe case email notifications, drained by process_tasks. Set
 # NOTIFICATIONS_ENABLED=0 as a kill switch: nothing is queued or sent.
 NOTIFICATIONS_ENABLED = flag("NOTIFICATIONS_ENABLED", True)
+
+
+def _positive_minutes(name, default):
+    try:
+        value = int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+# Response-time targets in minutes, by urgency: (accept-by, respond-by).
+# These are service targets that drive reminders/escalation, not a promise
+# that a doctor will respond in time; onsite emergency procedures always
+# come first. Operators may tune them per deployment.
+URGENCY_TARGETS_MINUTES = {
+    "CRITICAL": (
+        _positive_minutes("CRITICAL_ACCEPT_MINUTES", 10),
+        _positive_minutes("CRITICAL_RESPOND_MINUTES", 30),
+    ),
+    "URGENT": (
+        _positive_minutes("URGENT_ACCEPT_MINUTES", 30),
+        _positive_minutes("URGENT_RESPOND_MINUTES", 120),
+    ),
+    "ROUTINE": (
+        _positive_minutes("ROUTINE_ACCEPT_MINUTES", 240),
+        _positive_minutes("ROUTINE_RESPOND_MINUTES", 1440),
+    ),
+}
 SESSION_COOKIE_AGE = 1800
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"

@@ -21,6 +21,11 @@ class Case(models.Model):
         DECLINED = "DECLINED", "Declined by doctor"
         CANCELLED = "CANCELLED", "Cancelled by hospital"
 
+    class Urgency(models.TextChoices):
+        ROUTINE = "ROUTINE", "Routine"
+        URGENT = "URGENT", "Urgent"
+        CRITICAL = "CRITICAL", "Critical"
+
     class ConsentMethod(models.TextChoices):
         VERBAL = "VERBAL", "Verbal"
         WRITTEN = "WRITTEN", "Written"
@@ -83,6 +88,19 @@ class Case(models.Model):
         max_length=5, choices=ReviewMode.choices, default=ReviewMode.TEXT
     )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    urgency = models.CharField(
+        max_length=8, choices=Urgency.choices, default=Urgency.ROUTINE, db_index=True
+    )
+    # Start of the current assignment epoch: creation or reassignment.
+    # Accept-by targets and escalation stages are measured from here.
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    # Escalation stage markers for the current epoch. A marker is set when
+    # the stage fires (notification queued or deliberately superseded), so
+    # each stage fires at most once per epoch even if email is opted out.
+    accept_reminder_at = models.DateTimeField(null=True, blank=True)
+    accept_escalated_at = models.DateTimeField(null=True, blank=True)
+    respond_reminder_at = models.DateTimeField(null=True, blank=True)
+    respond_escalated_at = models.DateTimeField(null=True, blank=True)
     consent_method = models.CharField(max_length=8, choices=ConsentMethod.choices)
     consent_party = models.CharField(max_length=14, choices=ConsentParty.choices)
     consent_at = models.DateTimeField()
@@ -223,11 +241,22 @@ class CaseEvent(models.Model):
         READ = "READ", "Case read"
         CORRECTION_ADDED = "CORRECTION_ADDED", "Correction added"
         CONSENT_WITHDRAWN = "CONSENT_WITHDRAWN", "Consent withdrawn"
+        URGENCY_CHANGED = "URGENCY_CHANGED", "Urgency changed"
+        REASSIGNED = "REASSIGNED", "Reassigned to another doctor"
+        ACCEPT_REMINDER = "ACCEPT_REMINDER", "Acceptance reminder sent"
+        ACCEPT_ESCALATED = "ACCEPT_ESCALATED", "Acceptance escalated"
+        RESPOND_REMINDER = "RESPOND_REMINDER", "Response reminder sent"
+        RESPOND_ESCALATED = "RESPOND_ESCALATED", "Response escalated"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     case = models.ForeignKey(Case, on_delete=models.PROTECT, related_name="events")
+    # Null for system events recorded by the escalation worker.
     actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="case_events"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="case_events",
     )
     event = models.CharField(max_length=20, choices=Event.choices)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -284,6 +313,12 @@ class NotificationOutbox(models.Model):
         CASE_CANCELLED = "CASE_CANCELLED", "Case cancelled"
         VIDEO_REQUESTED = "VIDEO_REQUESTED", "Video requested"
         VIDEO_CONSENT = "VIDEO_CONSENT", "Video consent recorded"
+        URGENCY_CHANGED = "URGENCY_CHANGED", "Urgency changed"
+        CASE_REASSIGNED = "CASE_REASSIGNED", "Case reassigned away"
+        ACCEPT_REMINDER = "ACCEPT_REMINDER", "Acceptance reminder"
+        RESPOND_REMINDER = "RESPOND_REMINDER", "Response reminder"
+        ACCEPT_ESCALATED = "ACCEPT_ESCALATED", "Acceptance escalated"
+        RESPOND_ESCALATED = "RESPOND_ESCALATED", "Response escalated"
 
     class State(models.TextChoices):
         PENDING = "PENDING", "Pending"

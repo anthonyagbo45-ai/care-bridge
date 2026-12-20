@@ -88,12 +88,68 @@ CONTENT = {
         "You can start the video call from the case page.",
         "case",
     ),
+    Kind.URGENCY_CHANGED: (
+        "Care Bridge: case urgency changed",
+        "The hospital has changed the urgency of a case assigned to you. "
+        "Please sign in to review it.",
+        "case",
+    ),
+    Kind.CASE_REASSIGNED: (
+        "Care Bridge: case reassigned",
+        "A case assigned to you has been reassigned to another doctor "
+        "and is no longer available to you.",
+        "inbox",
+    ),
+    Kind.ACCEPT_REMINDER: (
+        "Care Bridge: case awaiting acceptance",
+        "A case assigned to you is past its acceptance target and is "
+        "still awaiting your acceptance.",
+        "case",
+    ),
+    Kind.RESPOND_REMINDER: (
+        "Care Bridge: consultation response overdue",
+        "A case you accepted is past its response target. "
+        "Please sign in to complete your consultation.",
+        "case",
+    ),
+    Kind.ACCEPT_ESCALATED: (
+        "Care Bridge: case acceptance escalated",
+        "A case is well past its acceptance target and has been escalated. "
+        "Please sign in to review it now.",
+        "case",
+    ),
+    Kind.RESPOND_ESCALATED: (
+        "Care Bridge: consultation response escalated",
+        "A case is well past its response target and has been escalated. "
+        "Please sign in to review it now.",
+        "case",
+    ),
 }
 
 # Generic notices that must still reach the doctor even though the event
 # itself ended their case access.
-_ACCESS_ENDED_KINDS = {Kind.CONSENT_WITHDRAWN, Kind.CASE_CANCELLED}
-_DOCTOR_KINDS = {Kind.NEW_CASE, Kind.VIDEO_CONSENT}
+_ACCESS_ENDED_KINDS = {Kind.CONSENT_WITHDRAWN, Kind.CASE_CANCELLED, Kind.CASE_REASSIGNED}
+_DOCTOR_KINDS = {
+    Kind.NEW_CASE,
+    Kind.VIDEO_CONSENT,
+    Kind.URGENCY_CHANGED,
+    Kind.ACCEPT_REMINDER,
+    Kind.RESPOND_REMINDER,
+    Kind.ACCEPT_ESCALATED,
+    Kind.RESPOND_ESCALATED,
+}
+# Escalation notices also go to the hospital case creator.
+_ESCALATED_KINDS = {Kind.ACCEPT_ESCALATED, Kind.RESPOND_ESCALATED}
+# The urgency level is not patient-identifying, so it may be included to
+# help the recipient prioritise. No name, reference or clinical detail is.
+_URGENCY_IN_EMAIL_KINDS = {
+    Kind.NEW_CASE,
+    Kind.URGENCY_CHANGED,
+    Kind.ACCEPT_REMINDER,
+    Kind.RESPOND_REMINDER,
+    Kind.ACCEPT_ESCALATED,
+    Kind.RESPOND_ESCALATED,
+}
 _STAFF_KINDS = {
     Kind.CASE_ACCEPTED,
     Kind.CASE_DECLINED,
@@ -129,6 +185,10 @@ def queue_notification(kind, case, recipient_id, actor_id, dedupe_suffix=""):
         or not recipient["email_notifications_enabled"]
     ):
         return None
+    if kind == Kind.NEW_CASE and not dedupe_suffix and getattr(case, "assigned_at", None):
+        # One new-case notice per assignment epoch: reassignment (even back
+        # to a previous doctor) queues afresh, duplicates do not.
+        dedupe_suffix = case.assigned_at.isoformat()
     dedupe_key = f"{kind}:{case.pk}:{recipient_id}"
     if dedupe_suffix:
         dedupe_key = f"{dedupe_key}:{dedupe_suffix}"
@@ -160,10 +220,30 @@ def _recipient_still_authorized(row):
         # patient details and links only to the inbox.
         if recipient.role != User.Role.DOCTOR:
             return None
+        if row.kind == Kind.CASE_REASSIGNED and row.case_id:
+            current_doctor_id = (
+                Case.objects.filter(pk=row.case_id).values_list("doctor_id", flat=True).first()
+            )
+            if current_doctor_id == recipient.pk:
+                # Reassigned back to this doctor; the notice is stale.
+                return None
         return recipient
     case = Case.objects.select_related("hospital").filter(pk=row.case_id).first()
     if not case or not case.hospital.is_approved:
         return None
+    if row.kind in _ESCALATED_KINDS and recipient.role == User.Role.STAFF:
+        # Hospital side of an escalation: case creator, still waiting,
+        # consent not withdrawn.
+        if recipient.hospital_id != case.hospital_id or recipient.pk != case.created_by_id:
+            return None
+        if case.consent_withdrawn:
+            return None
+        expected = (
+            Case.Status.PENDING if row.kind == Kind.ACCEPT_ESCALATED else Case.Status.IN_REVIEW
+        )
+        if case.status != expected:
+            return None
+        return recipient
     if row.kind in _DOCTOR_KINDS:
         if recipient.pk != case.doctor_id or not recipient.verification_current():
             return None
@@ -183,6 +263,19 @@ def _recipient_still_authorized(row):
             case.status != Case.Status.IN_REVIEW
             or case.review_mode != Case.ReviewMode.VIDEO
             or not case.video_consent_at
+        ):
+            return None
+        if row.kind in (Kind.ACCEPT_REMINDER, Kind.ACCEPT_ESCALATED) and (
+            case.status != Case.Status.PENDING
+        ):
+            return None
+        if row.kind in (Kind.RESPOND_REMINDER, Kind.RESPOND_ESCALATED) and (
+            case.status != Case.Status.IN_REVIEW
+        ):
+            return None
+        if row.kind == Kind.URGENCY_CHANGED and case.status not in (
+            Case.Status.PENDING,
+            Case.Status.IN_REVIEW,
         ):
             return None
         return recipient
@@ -216,6 +309,10 @@ def _recipient_still_authorized(row):
 
 def _email_content(row):
     subject, line, target = CONTENT[row.kind]
+    if row.kind in _URGENCY_IN_EMAIL_KINDS and row.case_id:
+        urgency = Case.objects.filter(pk=row.case_id).values_list("urgency", flat=True).first()
+        if urgency:
+            line = f"{line} Urgency: {Case.Urgency(urgency).label}."
     if target == "case" and row.case_id:
         path = reverse("care:case-detail", args=[row.case_id])
     else:

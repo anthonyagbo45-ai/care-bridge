@@ -9,7 +9,8 @@ from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import DatabaseError
-from django.db.models import Q
+from django.db.models import Case as DbCase
+from django.db.models import F, IntegerField, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -27,8 +28,10 @@ from .forms import (
     CaseForm,
     ConsentWithdrawalForm,
     CorrectionForm,
+    ReassignForm,
     ReportUploadForm,
     ResponseForm,
+    UrgencyChangeForm,
 )
 from .models import Case, CaseEvent, Response, ResponseCorrection, VideoSession
 from .services import (
@@ -36,12 +39,15 @@ from .services import (
     add_correction,
     authorized_case,
     authorized_list,
+    change_urgency,
     create_case,
     finalize_response,
     perform_action,
+    reassign_case,
     withdraw_consent,
 )
 from .updates import case_revision, inbox_revision
+from .urgency import URGENCY_RANK, attach_urgency_info, targets, urgency_info
 
 
 def private_view(view):
@@ -91,7 +97,7 @@ def _form_errors(form, error):
 
 SEARCH_SESSION_KEY = "case_search_query"
 SEARCH_MAX_LENGTH = 100
-FILTER_PARAMS = ("view", "status", "mode", "doctor", "hospital", "from", "to", "sort")
+FILTER_PARAMS = ("view", "status", "mode", "urgency", "doctor", "hospital", "from", "to", "sort")
 SORT_ORDERS = {
     "newest": ("-created_at", "-pk"),
     "oldest": ("created_at", "pk"),
@@ -183,6 +189,15 @@ def _apply_filters(request, user, cases):
             errors.append("That review-type filter is not valid, so it was ignored.")
             params.pop("mode")
 
+    urgency = params.get("urgency", "")
+    if urgency:
+        if urgency in Case.Urgency.values:
+            cases = cases.filter(urgency=urgency)
+            active.append(f"Urgency: {Case.Urgency(urgency).label}")
+        else:
+            errors.append("That urgency filter is not valid, so it was ignored.")
+            params.pop("urgency")
+
     # The other role's parameter is meaningless here; drop it quietly.
     params.pop("hospital" if person_key == "doctor" else "doctor", None)
     person_value = params.get(person_key, "")
@@ -228,7 +243,36 @@ def _apply_filters(request, user, cases):
         errors.append("That sorting option is not valid, so newest first is shown.")
         sort = "newest"
         params.pop("sort", None)
-    cases = cases.order_by(*SORT_ORDERS[sort])
+    if view == "attention" and "sort" not in params:
+        # Critical and overdue first, then earliest deadline. Deadlines are
+        # annotated per urgency/status so ordering happens in the database.
+        deadline_cases = []
+        for level in Case.Urgency.values:
+            accept_target, respond_target = targets(level)
+            deadline_cases.append(
+                When(
+                    urgency=level,
+                    status=Case.Status.PENDING,
+                    then=F("assigned_at") + Value(accept_target),
+                )
+            )
+            deadline_cases.append(
+                When(
+                    urgency=level,
+                    status=Case.Status.IN_REVIEW,
+                    then=F("accepted_at") + Value(respond_target),
+                )
+            )
+        cases = cases.annotate(
+            _urgency_rank=DbCase(
+                *[When(urgency=level, then=Value(rank)) for level, rank in URGENCY_RANK.items()],
+                default=Value(0),
+                output_field=IntegerField(),
+            ),
+            _deadline=DbCase(*deadline_cases, default=None),
+        ).order_by("-_urgency_rank", F("_deadline").asc(nulls_last=True), "-created_at", "-pk")
+    else:
+        cases = cases.order_by(*SORT_ORDERS[sort])
 
     context = {
         "search_query": search_query,
@@ -241,6 +285,7 @@ def _apply_filters(request, user, cases):
         "person_label": person_label,
         "status_choices": Case.Status.choices,
         "mode_choices": Case.ReviewMode.choices,
+        "urgency_choices": Case.Urgency.choices,
         "sort": sort,
         "has_active_filters": bool(active),
     }
@@ -264,7 +309,7 @@ def case_list(request):
         total_count = cases.count()
         filtered, filter_context = _apply_filters(request, user, cases)
         page = Paginator(filtered, 20).get_page(request.GET.get("page"))
-        page.object_list = list(page.object_list)
+        page.object_list = attach_urgency_info(list(page.object_list))
         if user.role == User.Role.STAFF:
             # Only doctors with an active link to this hospital reveal
             # their current availability; revoked-link history shows none.
@@ -361,7 +406,15 @@ def case_create(request):
 
 
 def _render_detail(
-    request, case_id, *, response_form=None, correction_form=None, withdrawal_form=None, status=200
+    request,
+    case_id,
+    *,
+    response_form=None,
+    correction_form=None,
+    withdrawal_form=None,
+    urgency_form=None,
+    reassign_form=None,
+    status=200,
 ):
     from .media import configured
 
@@ -380,8 +433,33 @@ def _render_detail(
         in_review = case.status == Case.Status.IN_REVIEW
         response = Response.objects.filter(case=case).select_related("doctor").first()
         active_video = VideoSession.objects.filter(case=case, ended_at__isnull=True).first()
+        can_change_urgency = (
+            staff
+            and not case.consent_withdrawn
+            and case.status in (Case.Status.PENDING, Case.Status.IN_REVIEW)
+        )
+        can_reassign = (
+            staff
+            and not case.consent_withdrawn
+            and case.status in (Case.Status.PENDING, Case.Status.DECLINED)
+        )
+        if urgency_form is None and can_change_urgency:
+            urgency_form = UrgencyChangeForm(initial={"urgency": case.urgency})
+        if reassign_form is None and can_reassign:
+            reassign_form = ReassignForm(user=user, current_doctor_id=case.doctor_id)
+        timeline = list(
+            case.events.exclude(event=CaseEvent.Event.READ)
+            .select_related("actor")
+            .order_by("created_at", "id")
+        )
         context = {
             "case": case,
+            "urgency_info": urgency_info(case),
+            "can_change_urgency": can_change_urgency,
+            "urgency_form": urgency_form,
+            "can_reassign": can_reassign,
+            "reassign_form": reassign_form,
+            "timeline": timeline,
             "response": response,
             "reports": list(case.reports.all()),
             "is_staff_user": staff,
@@ -508,3 +586,39 @@ def case_withdraw_consent(request, case_id):
                 )
                 return redirect("care:case-detail", case_id=case_id)
         return _render_detail(request, case_id, withdrawal_form=form, status=400)
+
+
+@private_view
+@require_POST
+def case_urgency(request, case_id):
+    with authorized_case(request.user.pk, case_id) as (user, case, _link):
+        if user.role != User.Role.STAFF:
+            raise PermissionDenied
+        form = UrgencyChangeForm(request.POST)
+        if form.is_valid():
+            try:
+                change_urgency(user.pk, case_id, form.cleaned_data["urgency"])
+            except ValidationError as error:
+                _form_errors(form, error)
+            else:
+                messages.success(request, "Case urgency updated. The doctor has been notified.")
+                return redirect("care:case-detail", case_id=case_id)
+        return _render_detail(request, case_id, urgency_form=form, status=400)
+
+
+@private_view
+@require_POST
+def case_reassign(request, case_id):
+    with authorized_case(request.user.pk, case_id) as (user, case, _link):
+        if user.role != User.Role.STAFF:
+            raise PermissionDenied
+        form = ReassignForm(request.POST, user=user, current_doctor_id=case.doctor_id)
+        if form.is_valid():
+            try:
+                reassign_case(user.pk, case_id, form.cleaned_data)
+            except ValidationError as error:
+                _form_errors(form, error)
+            else:
+                messages.success(request, "Case reassigned. The new doctor has been notified.")
+                return redirect("care:case-detail", case_id=case_id)
+        return _render_detail(request, case_id, reassign_form=form, status=400)

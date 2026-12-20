@@ -3,6 +3,7 @@ import time
 from django.core.management.base import BaseCommand
 
 from care.documents import scan_pending
+from care.escalation import run_escalations
 from care.media import cleanup_sessions
 from care.notifications import send_pending
 
@@ -21,6 +22,7 @@ class Command(BaseCommand):
             while True:
                 self.stdout.write(
                     f"Reports: {scan_pending(10)}; calls: {cleanup_sessions(10)}; "
+                    f"escalations: {run_escalations()}; "
                     f"notifications: {send_pending(10)}"
                 )
                 if not options["watch"]:
