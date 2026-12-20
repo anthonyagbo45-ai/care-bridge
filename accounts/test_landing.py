@@ -23,7 +23,8 @@ class LandingPageTests(TestCase):
             "img/landing/doctor-ward-review.svg",
             "css/landing.css",
             "js/landing.js",
-            "Good care starts",
+            "Healthcare within reach",
+            "BRIDGING THE GAP IN HEALTHCARE",
             "Sign in to Care Bridge",
             "landing-marquee",
             "HOW IT WORKS",
@@ -33,6 +34,7 @@ class LandingPageTests(TestCase):
             "csrfmiddlewaretoken",
         ):
             self.assertContains(response, marker)
+        self.assertNotContains(response, "locum")
         for url_name in (
             "accounts:register",
             "accounts:password-reset",

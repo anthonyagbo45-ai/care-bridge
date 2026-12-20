@@ -3,7 +3,7 @@
 {% block content %}
 <div class="narrow-page">
   <a class="back-link" href="{% url 'login' %}"><span aria-hidden="true">←</span> Back to sign in</a>
-  <div class="page-heading"><span class="eyebrow">GET STARTED</span><h1>Create your account</h1><p>A named account for hospital teams, nurses and the locum doctors they already work with.</p></div>
+  <div class="page-heading"><span class="eyebrow">GET STARTED</span><h1>Create your account</h1><p>A named account for doctors, nurses and hospital teams bringing care closer to their patients.</p></div>
   <div class="card form-card"><form method="post" class="stack-form">{% csrf_token %}
     {% if form.errors %}<div class="notice notice-error" role="alert"><strong>Check the details below.</strong>{{ form.non_field_errors }}</div>{% endif %}
     {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.name == 'hospital_name' %}<p class="help-text">Hospital team members only: enter your hospital's name. Nurses choose their hospital below; doctors leave this blank.</p>{% elif field.name == 'hospital' %}<p class="help-text">Nurses only: choose the approved hospital you work at.</p>{% elif field.name == 'registration_number' %}<p class="help-text">Doctors: medical registration number. Nurses: NMCN registration number. Hospital staff leave this blank.</p>{% endif %}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}{% if field.help_text %}<div class="help-text">{{ field.help_text|safe }}</div>{% endif %}</div>{% endfor %}
