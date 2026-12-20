@@ -26,11 +26,11 @@
           <a href="{% url 'accounts:security' %}" {% if request.resolver_match.url_name == 'security' %}aria-current="page"{% endif %}>Security</a>
         </nav>
         <div class="account-area">
-          <span class="account-name">{{ user.get_full_name|default:user.email }}<small>{% if user.role == 'DOCTOR' %}Locum doctor{% elif user.role == 'NURSE' %}Nurse · {{ user.hospital.name }}{% else %}{{ user.hospital.name }}{% endif %}</small></span>
+          <span class="account-name">{{ user.get_full_name|default:user.email }}<small>{% if user.role == 'DOCTOR' %}Doctor{% elif user.role == 'NURSE' %}Nurse · {{ user.hospital.name }}{% else %}{{ user.hospital.name }}{% endif %}</small></span>
           <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="button button-quiet button-small" type="submit">Sign out</button></form>
         </div>
       {% else %}
-        <span class="header-note">A simpler consultation handover</span>
+        <span class="header-note">Bridging the gap in healthcare</span>
       {% endif %}
     </div>
   </header>
@@ -38,7 +38,7 @@
     {% if messages %}<div class="messages" aria-live="polite">{% for message in messages %}<div class="notice {% if message.tags %}notice-{{ message.tags }}{% endif %}">{{ message }}</div>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer class="site-footer"><div><span>Care Bridge</span><span>Hospital teams, nurses and their locum doctors, connected</span></div></footer>
+  <footer class="site-footer"><div><span>Care Bridge</span><span>Doctors, nurses and patients — connected, wherever care is needed</span></div></footer>
   {% block extra_js %}{% endblock %}
 </body>
 </html>
