@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}My availability{% endblock %}
+{% block content %}
+<div class="page-heading"><span class="eyebrow">ON-CALL</span><h1>My availability</h1><p>Linked hospitals see your current status when they choose a doctor for a case. All times are Africa/Lagos time.</p></div>
+
+<section class="card" aria-labelledby="current-heading">
+  <div class="card-heading"><h2 id="current-heading">Hospitals currently see</h2><span class="status {{ effective.badge_class }}">{{ effective.label }}</span></div>
+  <div class="card-body">
+    {% if effective.note %}<p>Note: {{ effective.note }}</p>{% endif %}
+    <p class="muted small">
+      {% if effective.source == 'manual' %}This is your manual status{% if effective.until %}, ending {{ effective.until|date:'j M Y, H:i' }}{% endif %}. It overrides your on-call windows.
+      {% elif effective.source == 'on_call' %}You are inside a weekly on-call window.
+      {% elif effective.source == 'schedule' %}You have on-call windows but are outside them now, so you show as off duty.
+      {% else %}You have not set a status or any on-call windows yet. Hospitals see “Availability not set”, which does not block cases.{% endif %}
+    </p>
+  </div>
+</section>
+
+<div class="connections-layout availability-layout">
+  <section class="card form-card" aria-labelledby="status-heading">
+    <span class="eyebrow">MANUAL STATUS</span><h2 id="status-heading">Set my status</h2>
+    <p class="muted">A manual status overrides your weekly windows until it ends or you clear it.</p>
+    <form method="post" action="{% url 'accounts:availability-update' %}" class="stack-form">
+      {% csrf_token %}
+      {% if availability_form.non_field_errors %}<div class="notice notice-error" role="alert">{{ availability_form.non_field_errors }}</div>{% endif %}
+      {% for field in availability_form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="help-text">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endfor %}
+      <button class="button button-primary" type="submit">Save status <span aria-hidden="true">→</span></button>
+    </form>
+  </section>
+
+  <section class="card form-card" aria-labelledby="windows-heading">
+    <span class="eyebrow">WEEKLY ON-CALL</span><h2 id="windows-heading">On-call windows</h2>
+    <p class="muted">During a window you show as “On call”. Outside your windows you show as off duty, unless a manual status says otherwise. An end time earlier than the start crosses midnight.</p>
+    {% if windows %}<ul class="window-list">
+      {% for window in windows %}<li><span><strong>{{ window.get_weekday_display }}</strong> {{ window.start_time|time:'H:i' }}–{{ window.end_time|time:'H:i' }}{% if window.crosses_midnight %} <span class="muted small">(crosses midnight)</span>{% endif %}</span>
+      <form method="post" action="{% url 'accounts:on-call-window-delete' window.id %}">{% csrf_token %}<button class="button button-quiet button-small" type="submit">Remove<span class="visually-hidden"> {{ window.get_weekday_display }} {{ window.start_time|time:'H:i' }} to {{ window.end_time|time:'H:i' }} window</span></button></form></li>{% endfor %}
+    </ul>{% else %}<p class="muted">No weekly windows yet.</p>{% endif %}
+    <form method="post" action="{% url 'accounts:on-call-window-add' %}" class="stack-form">
+      {% csrf_token %}
+      {% if window_form.non_field_errors %}<div class="notice notice-error" role="alert">{{ window_form.non_field_errors }}</div>{% endif %}
+      {% for field in window_form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="help-text">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endfor %}
+      <button class="button button-secondary" type="submit">Add window</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

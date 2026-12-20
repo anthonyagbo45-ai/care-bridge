@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Hospital, User
+from .models import DoctorAvailability, Hospital, OnCallWindow, User
 
 
 class EmailAuthenticationForm(AuthenticationForm):
@@ -216,4 +216,118 @@ class PasswordResetConfirmForm(forms.Form):
                 password_validation.validate_password(data["password1"], self.user)
             except ValidationError as exc:
                 self.add_error("password1", exc)
+        return data
+
+
+class AvailabilityForm(forms.Form):
+    """Set or clear a doctor's manual availability status."""
+
+    CLEAR = "CLEAR"
+    status = forms.ChoiceField(
+        choices=(
+            (DoctorAvailability.Status.AVAILABLE, "Available"),
+            (DoctorAvailability.Status.BUSY, "Busy"),
+            (DoctorAvailability.Status.OFF_DUTY, "Off duty"),
+            (CLEAR, "Clear manual status (use my on-call windows)"),
+        ),
+        label="My status",
+    )
+    duration = forms.ChoiceField(
+        choices=(
+            ("none", "Until I change it"),
+            ("1h", "For 1 hour"),
+            ("4h", "For 4 hours"),
+            ("end_of_day", "Until end of today"),
+            ("custom", "Until a specific time"),
+        ),
+        initial="none",
+        label="Keep this status",
+    )
+    status_until = forms.DateTimeField(
+        required=False,
+        label="Status until (Africa/Lagos time)",
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M"],
+        help_text="Only used with “Until a specific time”.",
+    )
+    note = forms.CharField(
+        max_length=120,
+        required=False,
+        label="Short note (optional)",
+        help_text=(
+            "Linked hospitals can read this, e.g. “in theatre”. "
+            "Never put patient details in this note."
+        ),
+        widget=forms.TextInput(attrs={"placeholder": "e.g. in theatre"}),
+    )
+
+    def clean(self):
+        data = super().clean()
+        if data.get("status") == self.CLEAR:
+            return data
+        duration = data.get("duration")
+        until = data.get("status_until")
+        if duration == "custom":
+            if not until:
+                self.add_error("status_until", "Choose when this status ends.")
+            elif until <= timezone.now():
+                self.add_error("status_until", "That time has already passed.")
+        elif until:
+            self.add_error(
+                "status_until",
+                "Choose “Until a specific time” to use a specific end time.",
+            )
+        return data
+
+    def resolved_until(self, now=None):
+        """The status_until datetime for the chosen duration, or None."""
+        from datetime import timedelta
+
+        from .availability import end_of_day
+
+        now = now or timezone.now()
+        duration = self.cleaned_data["duration"]
+        if duration == "1h":
+            return now + timedelta(hours=1)
+        if duration == "4h":
+            return now + timedelta(hours=4)
+        if duration == "end_of_day":
+            return end_of_day(now)
+        if duration == "custom":
+            return self.cleaned_data["status_until"]
+        return None
+
+
+class OnCallWindowForm(forms.Form):
+    weekday = forms.TypedChoiceField(choices=OnCallWindow.Weekday.choices, coerce=int, label="Day")
+    start_time = forms.TimeField(
+        label="From (Africa/Lagos time)",
+        widget=forms.TimeInput(attrs={"type": "time"}),
+    )
+    end_time = forms.TimeField(
+        label="Until",
+        widget=forms.TimeInput(attrs={"type": "time"}),
+        help_text="An end time earlier than the start crosses midnight into the next day.",
+    )
+
+    def __init__(self, *args, doctor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.doctor = doctor
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get("start_time"), data.get("end_time")
+        if start and end:
+            if start == end:
+                self.add_error("end_time", "The end time must differ from the start time.")
+            elif (
+                self.doctor is not None
+                and OnCallWindow.objects.filter(
+                    doctor=self.doctor,
+                    weekday=data.get("weekday"),
+                    start_time=start,
+                    end_time=end,
+                ).exists()
+            ):
+                self.add_error(None, "You already have that exact on-call window.")
         return data

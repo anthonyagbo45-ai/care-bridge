@@ -29,6 +29,13 @@ class Case(models.Model):
         PATIENT = "PATIENT", "Patient"
         REPRESENTATIVE = "REPRESENTATIVE", "Patient representative"
 
+    class DoctorAvailabilityAtSend(models.TextChoices):
+        AVAILABLE = "AVAILABLE", "Available"
+        ON_CALL = "ON_CALL", "On call"
+        BUSY = "BUSY", "Busy"
+        OFF_DUTY = "OFF_DUTY", "Off duty"
+        NOT_SET = "NOT_SET", "Availability not set"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     hospital = models.ForeignKey(
         "accounts.Hospital", on_delete=models.PROTECT, related_name="cases"
@@ -95,6 +102,14 @@ class Case(models.Model):
         blank=True,
         related_name="recorded_consent_withdrawals",
     )
+    # Doctor availability snapshot at send time (see accounts.availability).
+    # Blank for cases sent before availability existed. Sending to an
+    # off-duty doctor is allowed only with an explicit acknowledgement,
+    # recorded here; it is never a hard block.
+    doctor_availability_at_send = models.CharField(
+        max_length=10, choices=DoctorAvailabilityAtSend.choices, blank=True
+    )
+    off_duty_acknowledged_at = models.DateTimeField(null=True, blank=True)
     accepted_at = models.DateTimeField(null=True, blank=True)
     acknowledged_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

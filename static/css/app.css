@@ -38,3 +38,12 @@
 @media(max-width:1000px){.video-layout{grid-template-columns:minmax(0,1fr) 320px;gap:20px}}
 @media(max-width:860px){.video-layout{grid-template-columns:minmax(0,1fr)}.video-side-panel{width:100%}}
 @media(max-width:480px){.video-side-panel .card-heading{padding:18px}.video-side-panel .card-body{padding:20px 18px}.report-preview iframe{height:360px}.vitals-grid-panel dd{font-size:17px}}
+.availability-available,.availability-on-call{color:#26684b;background:#e7f3e9}
+.availability-busy{color:#76571c;background:#f9f1de}
+.availability-off-duty{color:#87352f;background:#fff3f1}
+.availability-not-set{color:#5f6d65;background:#edf2ec}
+.availability-layout{margin-top:24px}
+.window-list{list-style:none;padding:0;margin:0 0 20px}
+.window-list li{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.window-list form{margin:0}
+.connection-row .status{margin-right:6px}

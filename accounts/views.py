@@ -19,14 +19,17 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
+from .availability import attach_availability, effective_availability
 from .forms import (
+    AvailabilityForm,
     EmailAuthenticationForm,
     InviteDoctorForm,
+    OnCallWindowForm,
     PasswordResetConfirmForm,
     PasswordResetRequestForm,
     RegistrationForm,
 )
-from .models import LocumLink, User
+from .models import DoctorAvailability, LocumLink, OnCallWindow, User
 from .services import change_link, eligible, invite_doctor
 from .throttles import account_throttle
 from .tokens import (
@@ -250,6 +253,13 @@ def _links_context(request, form=None):
         raise PermissionDenied
     links = links.select_related("hospital", "doctor")
     page = Paginator(links, 20).get_page(request.GET.get("page"))
+    if is_staff:
+        # Availability is shown only for doctors with an active link to
+        # this hospital; pending/declined/revoked links reveal nothing.
+        active_doctors = [
+            link.doctor for link in page.object_list if link.state == LocumLink.State.ACTIVE
+        ]
+        attach_availability(active_doctors)
     return {
         "user": user,
         "links": page.object_list,
@@ -416,3 +426,124 @@ def notification_preference(request):
         "Email notifications are on." if enabled else "Email notifications are off.",
     )
     return redirect("accounts:security")
+
+
+def _doctor_or_denied(request):
+    user = User.objects.filter(pk=request.user.pk).first()
+    if (
+        not user
+        or not user.is_active
+        or not user.email_verified_at
+        or user.role != User.Role.DOCTOR
+    ):
+        raise PermissionDenied
+    return user
+
+
+def _availability_context(request, doctor, availability_form=None, window_form=None):
+    manual = DoctorAvailability.objects.filter(doctor=doctor).first()
+    windows = list(doctor.on_call_windows.all())
+    if availability_form is None:
+        initial = {}
+        if manual:
+            initial = {
+                "status": manual.status,
+                "duration": "custom" if manual.status_until else "none",
+                "status_until": manual.status_until,
+                "note": manual.note,
+            }
+        availability_form = AvailabilityForm(initial=initial)
+    return {
+        "user": doctor,
+        "effective": effective_availability(doctor, manual=manual, windows=windows),
+        "manual": manual,
+        "windows": windows,
+        "availability_form": availability_form,
+        "window_form": window_form or OnCallWindowForm(doctor=doctor),
+    }
+
+
+@private_page
+@login_required
+@require_http_methods(["GET"])
+def availability(request):
+    doctor = _doctor_or_denied(request)
+    return render(request, "accounts/availability.html", _availability_context(request, doctor))
+
+
+@private_page
+@login_required
+@sensitive_post_parameters()
+@require_POST
+def availability_update(request):
+    doctor = _doctor_or_denied(request)
+    form = AvailabilityForm(request.POST)
+    if not form.is_valid():
+        return render(
+            request,
+            "accounts/availability.html",
+            _availability_context(request, doctor, availability_form=form),
+            status=400,
+        )
+    with transaction.atomic():
+        locked = User.objects.select_for_update().get(pk=doctor.pk)
+        if form.cleaned_data["status"] == AvailabilityForm.CLEAR:
+            DoctorAvailability.objects.filter(doctor=locked).delete()
+            messages.success(request, "Manual status cleared. Your on-call windows now apply.")
+        else:
+            DoctorAvailability.objects.update_or_create(
+                doctor=locked,
+                defaults={
+                    "status": form.cleaned_data["status"],
+                    "status_until": form.resolved_until(),
+                    "note": form.cleaned_data["note"].strip(),
+                },
+            )
+            messages.success(request, "Your availability has been updated.")
+    return redirect("accounts:availability")
+
+
+@private_page
+@login_required
+@sensitive_post_parameters()
+@require_POST
+def on_call_window_add(request):
+    doctor = _doctor_or_denied(request)
+    form = OnCallWindowForm(request.POST, doctor=doctor)
+    if not form.is_valid():
+        return render(
+            request,
+            "accounts/availability.html",
+            _availability_context(request, doctor, window_form=form),
+            status=400,
+        )
+    try:
+        with transaction.atomic():
+            OnCallWindow.objects.create(
+                doctor=doctor,
+                weekday=form.cleaned_data["weekday"],
+                start_time=form.cleaned_data["start_time"],
+                end_time=form.cleaned_data["end_time"],
+            )
+    except IntegrityError:
+        form.add_error(None, "You already have that exact on-call window.")
+        return render(
+            request,
+            "accounts/availability.html",
+            _availability_context(request, doctor, window_form=form),
+            status=400,
+        )
+    messages.success(request, "On-call window added.")
+    return redirect("accounts:availability")
+
+
+@private_page
+@login_required
+@require_POST
+def on_call_window_delete(request, window_id):
+    doctor = _doctor_or_denied(request)
+    deleted, _ = OnCallWindow.objects.filter(pk=window_id, doctor=doctor).delete()
+    if not deleted:
+        raise PermissionDenied
+    messages.success(request, "On-call window removed.")
+    return redirect("accounts:availability")

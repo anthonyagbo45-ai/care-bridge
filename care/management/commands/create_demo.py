@@ -11,7 +11,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.models import Hospital, LocumLink, User
+from accounts.models import DoctorAvailability, Hospital, LocumLink, User
 
 
 class Command(BaseCommand):
@@ -57,6 +57,11 @@ class Command(BaseCommand):
                 doctor_verified_at=timezone.now(),
                 doctor_verification_expires_at=timezone.now() + timedelta(days=365),
                 email_verified_at=timezone.now(),
+            )
+            DoctorAvailability.objects.create(
+                doctor=doctor,
+                status=DoctorAvailability.Status.AVAILABLE,
+                note="Fictional demo availability",
             )
             LocumLink.objects.create(
                 hospital=hospital,

@@ -18,7 +18,8 @@ from django.utils.cache import patch_vary_headers
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from accounts.models import Hospital, User
+from accounts.availability import attach_availability, availability_for_doctor_id
+from accounts.models import Hospital, LocumLink, User
 from accounts.services import eligible
 from accounts.throttles import _hit
 
@@ -264,6 +265,23 @@ def case_list(request):
         filtered, filter_context = _apply_filters(request, user, cases)
         page = Paginator(filtered, 20).get_page(request.GET.get("page"))
         page.object_list = list(page.object_list)
+        if user.role == User.Role.STAFF:
+            # Only doctors with an active link to this hospital reveal
+            # their current availability; revoked-link history shows none.
+            active_doctor_ids = set(
+                LocumLink.objects.filter(
+                    hospital_id=user.hospital_id, state=LocumLink.State.ACTIVE
+                ).values_list("doctor_id", flat=True)
+            )
+            doctors = {
+                case.doctor_id: case.doctor
+                for case in page.object_list
+                if case.doctor_id in active_doctor_ids
+            }
+            attach_availability(doctors.values())
+            for case in page.object_list:
+                doctor = doctors.get(case.doctor_id)
+                case.doctor_availability = doctor.effective_availability if doctor else None
         return render(
             request,
             "care/case_list.html",
@@ -347,8 +365,16 @@ def _render_detail(
 ):
     from .media import configured
 
-    with authorized_case(request.user.pk, case_id) as (user, case, _link):
+    with authorized_case(request.user.pk, case_id) as (user, case, link):
         revision = case_revision(user.pk, case)
+        # Current availability is only for the doctor themselves or a
+        # hospital with an active link; a revoked link reveals nothing new.
+        show_doctor_availability = user.role == User.Role.DOCTOR or (
+            link is not None and link.state == LocumLink.State.ACTIVE
+        )
+        doctor_availability = (
+            availability_for_doctor_id(case.doctor_id) if show_doctor_availability else None
+        )
         doctor = user.role == User.Role.DOCTOR
         staff = user.role == User.Role.STAFF
         in_review = case.status == Case.Status.IN_REVIEW
@@ -390,6 +416,7 @@ def _render_detail(
             else None,
             "upload_form": ReportUploadForm(),
             "video_available": configured(),
+            "doctor_availability": doctor_availability,
             "active_video": active_video,
             "updates_revision": revision,
         }
