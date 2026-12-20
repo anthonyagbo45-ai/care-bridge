@@ -11,6 +11,9 @@ only to their own engaged doctors; the doctor accepts the link before cases can
 be sent. The app does not assess urgency automatically. Emergency treatment and
 referral follow the hospital's onsite procedures, without waiting for remote care.
 
+
+The sign-in page doubles as a landing page: motion imagery of African doctors, feature sections and a prominent sign-in card, built natively (no external fonts or CDN) so it works offline. Animation respects `prefers-reduced-motion` and sign-in works without JavaScript.
+
 ## Run locally on Linux
 
 Use Python 3.12. No Docker or system installation is needed for the local written

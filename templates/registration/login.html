@@ -1,20 +1,140 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Sign in{% endblock %}
-{% block main_class %}auth-shell{% endblock %}
+{% block main_class %}landing-shell{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/landing.css' %}">{% endblock %}
 {% block content %}
-<div class="auth-intro"><span class="eyebrow">HOSPITALS &amp; THEIR LOCUM DOCTORS</span><h1>Good care starts<br>with a clear handover.</h1><p>Share a case. Get a considered response.<br>Keep your team on the same page.</p><div class="intro-note"><span class="small-mark" aria-hidden="true">+</span><span>One case, one doctor,<br>one clear next step.</span></div></div>
-<section class="card auth-card" aria-labelledby="login-heading">
-  <span class="eyebrow">WELCOME BACK</span><h2 id="login-heading">Sign in to Care Bridge</h2><p class="muted">Use your own hospital or doctor account.</p>
-  {% if mfa_expired %}<div class="notice notice-waiting" role="alert">Your authentication code step expired. Sign in again to get a fresh code prompt.</div>{% endif %}
-  <form method="post" class="stack-form">{% csrf_token %}
-    {% if form.non_field_errors %}<div class="notice notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-    {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}{% if field.help_text %}<div class="help-text">{{ field.help_text|safe }}</div>{% endif %}</div>{% endfor %}
-    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-    <button class="button button-primary button-full" type="submit">Sign in <span aria-hidden="true">→</span></button>
-  </form>
-  <p class="auth-switch">New here? <a href="{% url 'accounts:register' %}">Create an account</a></p>
-  <p class="small"><a href="{% url 'accounts:password-reset' %}">Forgot your password?</a></p>
-  <p class="small"><a href="{% url 'accounts:resend' %}">Resend email confirmation</a></p>
-  <div class="fine-note">Email verification and hospital or doctor approval are required before accessing patient cases.</div>
-</section>
+<div class="landing">
+  <section class="landing-hero">
+    <div class="landing-inner landing-hero-grid">
+      <div class="hero-copy">
+        <span class="hero-eyebrow">HOSPITALS &amp; THEIR LOCUM DOCTORS</span>
+        <h1>Good care starts<br>with a <span class="accent">clear handover.</span></h1>
+        <p class="hero-lede">Share a case with your hired locum doctor — patient details, vitals and reports in one secure place. Get a considered written or video consultation back, and keep the whole team on the same page.</p>
+        <ul class="hero-chips">
+          <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 3 4.5 13.5H11L9.5 21 19 10h-6.5L13 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Urgency escalation</li>
+          <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="m15 10 6-3v10l-6-3" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Video with reports at the side</li>
+          <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>On-call availability</li>
+          <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 5 6v5c0 4.6 3 7.7 7 9.5 4-1.8 7-4.9 7-9.5V6l-7-2.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 11.8 2.2 2.2L15.4 9.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>MFA security</li>
+        </ul>
+      </div>
+
+      <section class="hero-signin signin-card" aria-labelledby="login-heading">
+        <span class="eyebrow">WELCOME BACK</span>
+        <h2 id="login-heading">Sign in to Care Bridge</h2>
+        <p class="muted">Use your own hospital or doctor account.</p>
+        {% if mfa_expired %}<div class="notice notice-waiting" role="alert">Your authentication code step expired. Sign in again to get a fresh code prompt.</div>{% endif %}
+        <form method="post" class="stack-form">{% csrf_token %}
+          {% if form.non_field_errors %}<div class="notice notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+          {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}{% if field.help_text %}<div class="help-text">{{ field.help_text|safe }}</div>{% endif %}</div>{% endfor %}
+          {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+          <button class="button button-primary button-full" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="auth-switch">New here? <a href="{% url 'accounts:register' %}">Create an account</a></p>
+        <div class="signin-links">
+          <p class="small"><a href="{% url 'accounts:password-reset' %}">Forgot your password?</a></p>
+          <p class="small"><a href="{% url 'accounts:resend' %}">Resend email confirmation</a></p>
+        </div>
+        <div class="signin-trust">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span>Email verification and hospital or doctor approval are required before accessing patient cases. Patient details never appear in notification emails.</span>
+        </div>
+      </section>
+
+      <div class="hero-media">
+        <img src="{% static 'img/landing/doctors-hero.svg' %}" width="1600" height="761" alt="Two African doctors in scrubs walking and talking together in a modern hospital corridor" fetchpriority="high">
+        <div class="float-card float-card-a" aria-hidden="true"><span class="float-dot dot-amber"></span><span><strong>Urgent case accepted</strong><small>Response target 30 minutes</small></span></div>
+        <div class="float-card float-card-b" aria-hidden="true"><span class="float-dot dot-green"></span><span><strong>Doctor on call</strong><small>Available until 07:00</small></span></div>
+        <div class="float-card float-card-c" aria-hidden="true"><span class="float-dot dot-teal"></span><span><strong>Consultation ready</strong><small>Waiting for acknowledgement</small></span></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="landing-marquee" aria-hidden="true">
+    <div class="marquee-track">
+      <span>Written consultations <i>✦</i></span><span>Video with reports at the side <i>✦</i></span><span>Urgency escalation <i>✦</i></span><span>On-call availability <i>✦</i></span><span>Encrypted patient reports <i>✦</i></span><span>Consent withdrawal <i>✦</i></span><span>MFA security <i>✦</i></span><span>Privacy-safe notifications <i>✦</i></span>
+      <span>Written consultations <i>✦</i></span><span>Video with reports at the side <i>✦</i></span><span>Urgency escalation <i>✦</i></span><span>On-call availability <i>✦</i></span><span>Encrypted patient reports <i>✦</i></span><span>Consent withdrawal <i>✦</i></span><span>MFA security <i>✦</i></span><span>Privacy-safe notifications <i>✦</i></span>
+    </div>
+  </div>
+
+  <section class="landing-section">
+    <div class="landing-inner feature-split">
+      <div class="feature-media reveal">
+        <img src="{% static 'img/landing/doctor-video-consult.svg' %}" width="900" height="1125" loading="lazy" alt="African female doctor smiling during a video consultation at her desk">
+        <div class="float-card" aria-hidden="true"><span class="float-dot dot-green"></span><span><strong>Video consultation</strong><small>Reports open beside the call</small></span></div>
+      </div>
+      <div class="reveal reveal-delay-1">
+        <span class="section-eyebrow">CONSULT, YOUR WAY</span>
+        <h2>Written or video —<br>with the reports right there.</h2>
+        <p class="section-lede">Some cases need a considered written response. Some need a face-to-face conversation. Care Bridge supports both, without the report ever leaving the consultation.</p>
+        <ul class="feature-list">
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="m15 10 6-3v10l-6-3" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span><strong>Reports at the side of the call</strong><p>Open test results in a side panel during the video consultation — no tab-switching, no leaving the call.</p></span></li>
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3.5h8L19 8v12.5H6v-17Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12h6M9 15.5h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Traceable written responses</strong><p>Corrections are append-only, so the original consultation is never overwritten and the hospital re-acknowledges changes.</p></span></li>
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Searchable case inbox</strong><p>Find cases by patient reference, status, urgency or doctor — with a “needs my attention” view that puts critical cases first.</p></span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="landing-section landing-section-tight">
+    <div class="landing-inner feature-split reverse">
+      <div class="feature-media reveal">
+        <img src="{% static 'img/landing/doctor-ward-review.svg' %}" width="900" height="1125" loading="lazy" alt="African male doctor reviewing a tablet beside a patient's bed on the ward">
+        <div class="float-card" aria-hidden="true"><span class="float-dot dot-amber"></span><span><strong>Waiting 12 minutes</strong><small>Critical · target 10 minutes</small></span></div>
+      </div>
+      <div class="reveal reveal-delay-1">
+        <span class="section-eyebrow">NO CASE SITS UNSEEN</span>
+        <h2>Urgency, availability<br>and escalation, built in.</h2>
+        <p class="section-lede">The worst failure in a handover is silence. Care Bridge watches the clock so your team doesn't have to.</p>
+        <ul class="feature-list">
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 3 4.5 13.5H11L9.5 21 19 10h-6.5L13 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span><strong>Routine, Urgent, Critical</strong><p>Each urgency carries accept and respond targets. Miss one and the doctor is reminded; miss double and the hospital is escalated to.</p></span></li>
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Know who's on call</strong><p>Doctors set Available, Busy or Off duty with recurring on-call windows. Sending to an off-duty doctor needs an explicit acknowledgement.</p></span></li>
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.6-5.7L20 8.5M20 12a8 8 0 0 1-13.6 5.7L4 15.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 4v4.5h-4.5M4 20v-4.5h4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><strong>Reassign in one step</strong><p>Move a pending case to another linked doctor. The previous doctor loses access instantly and the timers restart.</p></span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="landing-section how">
+    <div class="landing-inner">
+      <div class="reveal">
+        <span class="section-eyebrow">HOW IT WORKS</span>
+        <h2>One case, one doctor,<br>one clear next step.</h2>
+      </div>
+      <ol class="steps">
+        <li class="step reveal"><span class="step-num">STEP 01</span><h3>Hospital sends the case</h3><p>Patient details, vitals, reports and urgency — with consent recorded before anything is shared.</p></li>
+        <li class="step reveal reveal-delay-1"><span class="step-num">STEP 02</span><h3>Doctor accepts</h3><p>The assigned locum accepts or declines. Escalation reminders watch the response target either way.</p></li>
+        <li class="step reveal reveal-delay-2"><span class="step-num">STEP 03</span><h3>Consultation</h3><p>A written response, or a private video call with the reports open beside it.</p></li>
+        <li class="step reveal reveal-delay-3"><span class="step-num">STEP 04</span><h3>Hospital acknowledges</h3><p>The team confirms they've read the response. Corrections restart acknowledgement, never rewrite history.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="landing-section">
+    <div class="landing-inner">
+      <div class="reveal">
+        <span class="section-eyebrow">PRIVACY &amp; SECURITY</span>
+        <h2>Built for patient data,<br>not adapted to it.</h2>
+        <p class="section-lede">Every case is scoped to one hospital and its hired doctors. Nothing crosses that line — not search, not notifications, not video.</p>
+      </div>
+      <div class="security-grid">
+        <article class="security-card reveal"><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" stroke="currentColor" stroke-width="1.8"/></svg></span><h3>Encrypted, scanned reports</h3><p>Reports are encrypted at rest and blocked until a malware scan passes. Consent withdrawal cuts doctor access immediately.</p></article>
+        <article class="security-card reveal reveal-delay-1"><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 17.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><h3>Authenticator MFA</h3><p>QR-code enrollment with recovery codes. A pending MFA step can't reach cases, reports or video.</p></article>
+        <article class="security-card reveal reveal-delay-2"><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5h16v11H4v-11Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m4 7 8 6 8-6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><h3>Privacy-safe alerts</h3><p>Notification emails carry no patient name, reference or clinical details — just a sign-in link.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <div class="landing-inner">
+    <section class="landing-cta reveal">
+      <h2>Ready for a clearer handover?</h2>
+      <p>Sign in with your hospital or doctor account, or create one and get approved by your hospital team.</p>
+      <div class="cta-actions">
+        <a class="button button-cream" href="#login-heading">Sign in <span aria-hidden="true">→</span></a>
+        <a class="button button-outline-light" href="{% url 'accounts:register' %}">Create an account</a>
+      </div>
+    </section>
+  </div>
+</div>
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/landing.js' %}" defer></script>{% endblock %}

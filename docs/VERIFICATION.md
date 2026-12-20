@@ -353,3 +353,20 @@ reminder/escalation mail, worker scheduling in deployment (escalation
 only fires while `process_tasks` runs), and whether the default targets
 fit real clinical cover arrangements — they are configurable service
 targets, not guarantees.
+
+## Landing page redesign (2026-12-20)
+
+The sign-in page is now a Webflow-style landing page built natively in
+Django templates/CSS/JS (no external fonts, CDN or Webflow account, so it
+works offline and under the existing CSP): hero with Ken Burns motion
+imagery of African doctors (`static/img/landing/*.svg`, optimized to
+~220 KB total), floating glass status cards, capability marquee,
+scroll-reveal feature sections, how-it-works steps, security section and
+CTA. The sign-in form, CSRF, errors and account links are unchanged and
+work without JavaScript; all animation is disabled under
+`prefers-reduced-motion`. Observed: 4 new tests in
+`accounts/test_landing.py` (imagery/sections/form render, assets exist,
+reduced-motion CSS/JS present, no inline styles or external assets, CSP
+intact, valid/invalid sign-in). Not proven: visual rendering in a real
+browser (sandbox screenshots blocked) — check on Windows, including
+mobile widths.
