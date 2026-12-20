@@ -51,8 +51,8 @@ owner. User-facing instructions are in the README's MFA section.
   user's MFA from the owner console (not their own); the reset is recorded
   in the MFA audit trail and the admin log, and signs out that user's
   sessions.
-- Policy: optional enrollment for all roles by default, so demo and
-  existing accounts are not locked out. `MFA_REQUIRED=1` forces every
+- Policy: optional enrollment for all roles by default, so existing
+  accounts are not locked out. `MFA_REQUIRED=1` forces every
   account without MFA to enroll before using the app (enrollment, sign-out
   and static assets remain reachable) and refuses to start without a valid
   `MFA_SECRET_KEY`. Recommended rollout: a grace period with the flag off
@@ -67,8 +67,8 @@ requirements, secret encryption at rest, wrong/expired/replayed codes,
 pending-session isolation (including `/owner/`), password-reset
 interaction, disable session invalidation, owner-reset audit and
 re-enrollment, the `MFA_REQUIRED` policy, missing-key fail-closed
-behaviour, superuser enrollment/owner-login challenge, and the fictional
-demo sign-in. Full suite: 133 tests passing locally (see
+behaviour, superuser enrollment/owner-login challenge, owner bootstrap
+via `create_owner`, and sign-in without MFA when not required. Full suite: 133 tests passing locally (see
 `docs/VERIFICATION.md`). No real authenticator device or live deployment
 has been tested.
 

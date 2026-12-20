@@ -37,7 +37,7 @@
     {% if messages %}<div class="messages" aria-live="polite">{% for message in messages %}<div class="notice {% if message.tags %}notice-{{ message.tags }}{% endif %}">{{ message }}</div>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer class="site-footer"><div><span>Care Bridge <span class="demo-label">Development MVP</span></span><span>Fictional demonstration · Not approved for clinical deployment</span></div></footer>
+  <footer class="site-footer"><div><span>Care Bridge</span><span>Hospital teams and their locum doctors, connected</span></div></footer>
   {% block extra_js %}{% endblock %}
 </body>
 </html>
