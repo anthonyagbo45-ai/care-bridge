@@ -77,7 +77,9 @@ if os.environ.get("DATABASE_ENGINE", "sqlite") == "postgresql":
     }
 else:
     if not DEBUG:
-        raise ImproperlyConfigured("Production needs PostgreSQL; SQLite is for the local pilot.")
+        raise ImproperlyConfigured(
+            "Production needs PostgreSQL; SQLite is for local development only."
+        )
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",

@@ -154,7 +154,10 @@ def register(request):
 @private_page
 @require_http_methods(["GET"])
 def registration_done(request):
-    return render(request, "accounts/registration_done.html")
+    # With the console email backend (local development) the verification
+    # link is printed in the server terminal instead of being delivered.
+    console_email = settings.EMAIL_BACKEND.endswith("console.EmailBackend")
+    return render(request, "accounts/registration_done.html", {"console_email": console_email})
 
 
 @private_page

@@ -1,4 +1,4 @@
-"""Repeatable fictional browser journey, with private credentials and cleanup."""
+"""Repeatable browser journey against a disposable test database."""
 
 import base64
 import json
@@ -18,9 +18,9 @@ from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-PATIENT = "Fictional Locum Patient"
-QUESTION = "Fictional request for a doctor's assessment."
-ADVICE = "Fictional doctor advice for this demonstration only."
+PATIENT = "Test Locum Patient"
+QUESTION = "Test request for a doctor's assessment."
+ADVICE = "Test doctor advice."
 
 
 def main():
@@ -69,34 +69,41 @@ def main():
                 raise RuntimeError("Private browser setup/check failed; details suppressed.")
 
         command(["migrate", "--noinput"])
-        command(
-            [
-                "create_demo",
-                "--confirm-fictional",
-                "--credential-file",
-                environment["PROOF_MANIFEST"],
-            ]
-        )
+        # Disposable test accounts in the scratch database only; the app
+        # itself ships no seeded accounts.
         command(
             [
                 "shell",
                 "-c",
                 """
-import json, os
+import json, os, secrets
 from pathlib import Path
 from django.utils import timezone
-from accounts.models import User, Hospital
-p=Path(os.environ['PROOF_MANIFEST']); data=json.loads(p.read_text())
-other=Hospital.objects.create(name='Fictional Other Clinic',is_approved=True)
-User.objects.create_user('outsider@carebridge.test',data['password'],role='STAFF',
-    hospital=other,email_verified_at=timezone.now(),first_name='Fictional other staff')
-data['doctor_id']=User.objects.get(email=data['doctor']).pk
-p.write_text(json.dumps(data))
+from accounts.models import DoctorAvailability, LocumLink, User, Hospital
+password = secrets.token_urlsafe(24)
+hospital = Hospital.objects.create(name='Riverside Clinic', is_approved=True)
+staff = User.objects.create_user('hospital@carebridge.test', password, role='STAFF',
+    hospital=hospital, email_verified_at=timezone.now(), first_name='Hospital team')
+doctor = User.objects.create_user('doctor@carebridge.test', password, role='DOCTOR',
+    email_verified_at=timezone.now(), first_name='Locum doctor',
+    registration_number='TEST-ONLY', doctor_verified=True,
+    verification_reference='Browser verification fixture',
+    doctor_verified_at=timezone.now())
+LocumLink.objects.create(hospital=hospital, doctor=doctor, invited_by=staff,
+    state=LocumLink.State.ACTIVE)
+DoctorAvailability.objects.create(doctor=doctor,
+    status=DoctorAvailability.Status.AVAILABLE)
+other = Hospital.objects.create(name='Other Clinic', is_approved=True)
+User.objects.create_user('outsider@carebridge.test', password, role='STAFF',
+    hospital=other, email_verified_at=timezone.now(), first_name='Other staff')
+data = {'staff': staff.email, 'doctor': doctor.email, 'password': password,
+    'doctor_id': doctor.pk}
+Path(os.environ['PROOF_MANIFEST']).write_text(json.dumps(data))
 """,
             ]
         )
         credentials = json.loads((private / "credentials.json").read_text())
-        Image.new("RGB", (32, 32), "white").save(private / "fictional-report.png")
+        Image.new("RGB", (32, 32), "white").save(private / "test-report.png")
         server = None
         with (private / "server.log").open("w") as log:
             try:
@@ -143,7 +150,7 @@ p.write_text(json.dumps(data))
                         context.on("request", record_request)
                     pages = {name: context.new_page() for name, context in contexts.items()}
                     # Exercise the production 15-second timers without adding
-                    # wall-clock waits to this repeatable synthetic journey.
+                    # wall-clock waits to this repeatable test journey.
                     for page in pages.values():
                         page.clock.install()
 
@@ -200,7 +207,7 @@ p.write_text(json.dumps(data))
                         for name, value in {
                             "patient_name": PATIENT,
                             "age_years": "42",
-                            "patient_reference": "LBR-DEMO-01",
+                            "patient_reference": "LBR-TEST-01",
                             "presenting_complaint": QUESTION,
                             "systolic_bp": "120",
                             "diastolic_bp": "80",
@@ -258,13 +265,13 @@ p.write_text(json.dumps(data))
                         capture(staff, "hospital-acceptance-alert")
                         staff.locator("[data-refresh-updates]").click()
                         for name, value in {
-                            "assessment": "Fictional clinician assessment.",
+                            "assessment": "Test clinician assessment.",
                             "recommendations": ADVICE,
-                            "follow_up": "Fictional follow-up.",
+                            "follow_up": "Test follow-up.",
                         }.items():
                             doctor.locator('[name="' + name + '"]').fill(value)
                         staff.locator('input[type="file"]').set_input_files(
-                            private / "fictional-report.png"
+                            private / "test-report.png"
                         )
                         staff.get_by_role("button", name=re.compile("Upload report")).click()
                         expect(staff.locator("main")).to_contain_text("Waiting for malware scan")
@@ -283,13 +290,13 @@ p.write_text(json.dumps(data))
                         doctor.locator("[data-refresh-updates]").click()
                         expect(doctor.locator('[name="recommendations"]')).to_have_value("")
                         for name, value in {
-                            "assessment": "Fictional clinician assessment.",
+                            "assessment": "Test clinician assessment.",
                             "recommendations": ADVICE,
-                            "follow_up": "Fictional follow-up.",
+                            "follow_up": "Test follow-up.",
                         }.items():
                             doctor.locator('[name="' + name + '"]').fill(value)
                         doctor.locator('[name="attestation"]').check()
-                        doctor.locator('[name="current_password"]').fill("incorrect-demo-password")
+                        doctor.locator('[name="current_password"]').fill("incorrect-test-password")
                         doctor.get_by_role(
                             "button", name=re.compile("Confirm final response")
                         ).click()

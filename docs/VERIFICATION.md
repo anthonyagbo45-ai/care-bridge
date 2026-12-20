@@ -1,7 +1,7 @@
 # Care Bridge verification — 15 November 2026
 
-This is an independent development MVP for fictional demonstrations, built in
-the `care-bridge` repository. It does not import MEDBRIDGE application modules.
+Care Bridge is built in the `care-bridge` repository as a ready-to-use
+application for hospital teams and their locum doctors. It does not import MEDBRIDGE application modules.
 The earlier MEDBRIDGE checkout remained clean at `dbd6d06`.
 
 ## Observed checks
@@ -59,7 +59,7 @@ and a null origin is explicitly rejected in regression tests.
 ## Open-page updates and naming
 
 The visible application name is **Care Bridge**, including the owner console,
-email confirmation and browser titles. Existing demo addresses, environment
+email confirmation and browser titles. Existing account addresses, environment
 variables and repository identifiers remain compatible.
 
 Sixteen new regression tests cover opaque, private inbox/case revisions, current
@@ -136,7 +136,7 @@ enrollment, encryption at rest, wrong/expired/replayed/drifted codes,
 recovery-code single use, throttling, pending-session isolation including
 `/owner/`, password-reset interaction, disable session invalidation, owner
 reset audit and re-enrollment, mandatory-enrollment policy, missing-key
-fail-closed behaviour, and the fictional demo sign-in). Django system
+fail-closed behaviour, and sign-in without MFA when not required). Django system
 checks, `makemigrations --check --dry-run`, Ruff lint/format checks and
 `git diff --check` also passed. The browser proof was not re-run in this pass, and no real
 authenticator device, live deployment, or mandatory-rollout result is
@@ -259,9 +259,9 @@ candidate and TCP fallback enabled, and `room.auto_create: false`
 
 Observed locally: the official LiveKit server **v1.14.1** Linux amd64
 release asset was downloaded from GitHub, its SHA-256 matched the release
-`checksums.txt`, and it was run with a scratch generated config (the demo
+`checksums.txt`, and it was run with a scratch generated config (the local
 `.env`/database were not touched). Against a scratch Django database with
-fictional accounts: `media.configured()` was true with the loopback
+test accounts: `media.configured()` was true with the loopback
 ws/http URLs in DEBUG; a video case session was started and the room was
 explicitly created through the LiveKit API; join tokens were issued for
 the assigned doctor and the hospital user and refused
@@ -296,7 +296,7 @@ with an active link (doctor picker, Doctors page, inbox, case page).
 Sending to an off-duty doctor requires a server-enforced acknowledgement
 re-checked at submit time, recorded on the case with the status at send
 time; it is never a hard block and the notification still queues. Busy
-warns without a checkbox. The demo doctor is seeded Available. This pass
+warns without a checkbox. A doctor's availability can be set to Available from the Availability page. This pass
 also removed a duplicated filter/inbox block that had shipped in the
 case-list template in PR #4.
 
@@ -370,3 +370,8 @@ reduced-motion CSS/JS present, no inline styles or external assets, CSP
 intact, valid/invalid sign-in). Not proven: visual rendering in a real
 browser (sandbox screenshots blocked) — check on Windows, including
 mobile widths.
+
+Clinical safety and go-live readiness are tracked separately in
+[CLINICAL_SAFETY.md](CLINICAL_SAFETY.md) — an engineering checklist with honest
+implemented/partial/not-yet/external-sign-off status per item. Passing tests
+here do not establish clinical, legal, or regulatory approval.

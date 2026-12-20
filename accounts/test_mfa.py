@@ -486,15 +486,41 @@ class OwnerTests(MfaFixture):
         self.assertTrue(self.doctor.mfa_enabled)
 
 
-class DemoFlowTests(MfaFixture):
-    @override_settings(DEBUG=True)
-    def test_demo_accounts_still_sign_in_without_mfa(self):
-        out = io.StringIO()
-        call_command("create_demo", "--confirm-fictional", stdout=out)
-        password = re.search(r"Demo password: (\S+)", out.getvalue()).group(1)
+class OwnerBootstrapTests(MfaFixture):
+    def test_create_owner_prompts_and_refuses_second_owner(self):
+        from unittest import mock
+
+        from django.core.management.base import CommandError
+
+        with mock.patch(
+            "accounts.management.commands.create_owner.getpass.getpass",
+            side_effect=[PASSWORD, PASSWORD],
+        ):
+            call_command(
+                "create_owner",
+                "--email",
+                "owner@carebridge.example",
+                "--name",
+                "Ada Owner",
+                stdout=io.StringIO(),
+            )
+        owner = User.objects.get(email="owner@carebridge.example")
+        self.assertTrue(owner.is_superuser)
+        self.assertIsNotNone(owner.email_verified_at)
+        with self.assertRaises(CommandError):
+            call_command(
+                "create_owner",
+                "--email",
+                "second@carebridge.example",
+                "--name",
+                "Second Owner",
+                stdout=io.StringIO(),
+            )
+
+    def test_accounts_sign_in_without_mfa_when_not_required(self):
         response = self.client.post(
             reverse("login"),
-            {"username": "hospital@carebridge.test", "password": password},
+            {"username": self.staff.email, "password": PASSWORD},
         )
         self.assertRedirects(response, reverse("care:case-list"))
         self.assertEqual(self.client.get(reverse("care:case-list")).status_code, 200)

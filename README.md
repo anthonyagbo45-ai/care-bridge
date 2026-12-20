@@ -14,10 +14,11 @@ referral follow the hospital's onsite procedures, without waiting for remote car
 
 The sign-in page doubles as a landing page: motion imagery of African doctors, feature sections and a prominent sign-in card, built natively (no external fonts or CDN) so it works offline. Animation respects `prefers-reduced-motion` and sign-in works without JavaScript.
 
-## Run locally on Linux
+## Set up on Linux
 
-Use Python 3.12. No Docker or system installation is needed for the local written
-consultation demonstration.
+Use Python 3.12. No Docker or system installation is needed to run Care
+Bridge on your own machine; a production deployment additionally needs the
+services in [Production deployment](#production-deployment) below.
 
 ```bash
 git clone https://github.com/anthonyagbo45-ai/care-bridge.git
@@ -27,14 +28,15 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 python scripts/setup_local.py
 python manage.py migrate
-python manage.py create_demo --confirm-fictional
+python manage.py create_owner
 python manage.py runserver --nothreading
 ```
 
-Open **http://127.0.0.1:8000/**. The demo command prints a new random password
-for `hospital@carebridge.test` and `doctor@carebridge.test`. These accounts and
-approvals are explicitly fictional. Use two browser profiles to try both roles.
-Running the command again preserves existing accounts and passwords.
+`create_owner` asks for your real name and email and prompts for a password
+(it is never printed or stored in plain text). It refuses to run once an
+owner exists. Then open **http://127.0.0.1:8000/** and follow
+[First-run onboarding](#first-run-onboarding) to register and approve your
+hospital and doctors.
 
 If Ubuntu lacks `ensurepip` and you cannot install system packages, you can use
 pip from an existing virtual environment to prepare this new environment. This
@@ -52,7 +54,7 @@ For subsequent starts, activate `.venv` and run the server; no reinstallation
 or database reset is needed. Preserve `.env`, the database and encrypted report
 directory together. Losing `REPORT_ROOT_KEY` loses access to stored report bytes.
 
-## Run locally on Windows 11
+## Set up on Windows 11
 
 Install [Git for Windows](https://git-scm.com/download/win) and
 [Python 3.12](https://www.python.org/downloads/) (tick **"Add python.exe to
@@ -67,23 +69,42 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 python -m pip install -r requirements.txt
 python scripts\setup_local.py
 python manage.py migrate
-python manage.py create_demo --confirm-fictional
+python manage.py create_owner
 python manage.py runserver --nothreading
 ```
 
 The `Set-ExecutionPolicy` line is needed once per PowerShell window so Windows
 allows the virtual-environment activation script; it affects only that window.
-When activation works the prompt starts with `(.venv)`. Open
-**http://127.0.0.1:8000/** and sign in with the demo accounts above, using the
-password printed by `create_demo`. Leave the PowerShell window open while using
+When activation works the prompt starts with `(.venv)`. `create_owner` asks
+for your real name and email and prompts for a password (never printed).
+Open **http://127.0.0.1:8000/**, sign in as the owner, and follow
+[First-run onboarding](#first-run-onboarding). Leave the PowerShell window open while using
 the app; Ctrl+C stops the server. For the notification worker, open a second
 PowerShell window, `cd care-bridge`, activate the venv the same way, and run
 `python manage.py process_tasks --watch`.
 
-## Try the main journey
+## First-run onboarding
+
+1. **Owner** — created with `python manage.py create_owner` above. Sign in,
+   turn on MFA under **Security**, and open **/owner/** for approvals.
+2. **Hospital** — a hospital team member chooses **Create an account**,
+   registers the hospital, and confirms their email (with local settings the
+   confirmation link prints in the server terminal; production sends it by
+   SMTP). The owner approves the hospital in the owner console after
+   independent checks.
+3. **Doctor** — each locum doctor registers with their registration number
+   and confirms their email. The owner verifies the registration against the
+   authorized source, records a verification reference and licence expiry.
+   Registration never self-approves.
+4. **Link** — the hospital invites the verified doctor by exact email from
+   **Doctors**; the doctor accepts under **Hospitals**. Cases can then be
+   sent. Use two browser profiles to work as hospital and doctor on one
+   machine.
+
+## The main journey
 
 1. Sign in as the hospital and choose **New case**.
-2. Enter fictional patient details and measured vitals, select the engaged
+2. Enter the patient details and measured vitals, select the engaged
    doctor and record the patient's or representative's actual sharing decision.
 3. Send the case. The hospital sees **Awaiting doctor acceptance**.
 4. Sign in as the doctor, open the assigned case and choose **Accept case**.
@@ -245,7 +266,7 @@ python manage.py process_tasks --watch
 
 A real deployment therefore needs both the worker running and configured
 SMTP delivery (`EMAIL_*` settings and a correct `SITE_URL` for links); the
-local demo prints mail in the server terminal instead. Failed sends retry
+local setup prints mail in the server terminal instead. Failed sends retry
 with backoff (up to 5 attempts) and then stay visible as failed in the owner
 console's read-only notification list. Delivery is at-least-once: a crash
 after the mail server accepts a message can produce one duplicate. Before
@@ -255,16 +276,17 @@ instead of sent. The generic withdrawal/cancellation notices still send,
 because the doctor needs to know the case is gone. Set
 `NOTIFICATIONS_ENABLED=0` as a kill switch: nothing is queued or sent.
 
-## Real accounts and owner setup
+## Accounts and owner setup
 
 Public registration requires email confirmation before sign-in. The local email
 backend prints the activation link in the server terminal; it does not deliver
 mail. A real deployment needs configured SMTP delivery.
 
-Create the trusted owner through the server:
+Create the trusted owner through the server (first run only; it refuses
+once an owner exists):
 
 ```bash
-python manage.py createsuperuser
+python manage.py create_owner
 ```
 
 Open **http://127.0.0.1:8000/owner/**. Approve the hospital after independent
@@ -320,7 +342,7 @@ enrollment and authenticator-code verification fail closed (recovery codes
 still work); nothing is ever stored in plaintext or derived from the Django
 secret key.
 
-MFA is optional by default so existing and demo accounts are not locked
+MFA is optional by default so existing accounts are not locked
 out. To require it for everyone, set `MFA_REQUIRED=1` (with a valid
 `MFA_SECRET_KEY`; the app refuses to start otherwise) — accounts without
 MFA are then sent to enrollment before they can use the app. Recommended
@@ -363,16 +385,16 @@ python manage.py process_tasks --watch
 ```
 
 This also retries video-room cleanup. Until a real scanner is configured, the
-local demonstration shows reports waiting for a scan. Positive unit-test scan
+local setup shows reports waiting for a scan. Positive unit-test scan
 results use controlled test doubles; they are not real antivirus evidence.
 
 ## Video calls
 
 Written consultations work without a media provider. There are two ways to
-configure video: a local LiveKit server on your own machine for fictional
-demonstration data, or a private LiveKit service over HTTPS for real use.
+configure video: a local LiveKit server on your own machine, or a private
+LiveKit service over HTTPS for production.
 
-### Local video on Windows 11 (fictional data only)
+### Local video on Windows 11
 
 `python scripts\setup_local.py` also generates the local LiveKit settings:
 it appends `LIVEKIT_URL=ws://127.0.0.1:7880`,
@@ -442,8 +464,8 @@ LIVEKIT_EXPLICIT_ROOMS_CONFIRMED=1
 Set the confirmation only after your operator has verified that rooms cannot
 be automatically recreated by old join tokens (`room.auto_create: false`).
 A real deployment also needs TURN for participants behind restrictive NATs,
-managed secrets, and monitoring. The local setup above is for fictional
-data only and must not be exposed to a network.
+managed secrets, and monitoring. The loopback local setup above must not
+be exposed to a network; use the production configuration for real calls.
 
 Rooms allow two participants, use opaque identifiers and short-lived join
 tokens, and disable recording in this app. Secrets stay on the server. No
@@ -486,16 +508,26 @@ ruff check .
 ruff format --check .
 ```
 
-Browser checks require Chromium on the development machine. They use disposable
-fictional accounts, SQLite, local email and generated keys; only masked captures
-remain after cleanup. No application database is opened by the test settings.
+Browser checks require Chromium on the development machine. They run against
+a disposable test database with generated keys; only masked captures remain
+after cleanup. No application database is opened by the test settings.
 See [verification](docs/VERIFICATION.md) for observed results and limits.
 
-This is a development MVP for fictional demonstrations. Before real patient use,
-complete clinical/legal/privacy review, current practitioner-licence and hospital
-checks, mandatory MFA rollout (implemented — see
-[the MFA note](docs/MFA_DESIGN.md) — but optional until `MFA_REQUIRED=1`),
+## Production deployment
+
+Before real patient use, work through the
+[clinical safety & guidelines alignment checklist](docs/CLINICAL_SAFETY.md)
+(go-live gate: consent, NDPA privacy, licence checks, security/operations, and
+external clinical/legal/data-protection sign-off), including current
+practitioner-licence and hospital checks, mandatory MFA rollout (implemented —
+see [the MFA note](docs/MFA_DESIGN.md) — but optional until `MFA_REQUIRED=1`),
 a retention/deletion procedure, and monitoring. Deploy with HTTPS, encrypted PostgreSQL
 storage/backups, shared rate limiting, SMTP and managed scanner/media services.
-Production configuration rejects SQLite. The local prototype does not establish
-Nigerian regulatory approval or production readiness.
+Production configuration rejects SQLite. Set `DJANGO_DEBUG=0`, a strong
+`DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` for your domain, `SITE_URL` to
+your HTTPS address, `DATABASE_ENGINE=postgresql` with its `DB_NAME`/`DB_USER`/`DB_PASSWORD`/
+`DB_HOST`/`DB_PORT` values, SMTP `EMAIL_*` settings, `MFA_SECRET_KEY` (backed up securely),
+ClamAV, and LiveKit `wss://`/`https://` URLs, and run the
+`process_tasks --watch` worker continuously alongside the web process. Deployment alone does not establish
+Nigerian regulatory approval; the checklist's clinical, legal and
+data-protection sign-off must be completed by qualified reviewers.
