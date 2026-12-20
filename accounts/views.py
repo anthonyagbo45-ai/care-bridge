@@ -30,7 +30,7 @@ from .forms import (
     RegistrationForm,
 )
 from .models import DoctorAvailability, LocumLink, OnCallWindow, User
-from .services import change_link, eligible, invite_doctor
+from .services import change_link, eligible, invite_doctor, set_nurse_active
 from .throttles import account_throttle
 from .tokens import (
     activation_token,
@@ -57,7 +57,7 @@ def _send_activation(request, user):
             "Confirm your Care Bridge email address",
             "Confirm this email address to continue registration:\n\n"
             f"{url}\n\nThis link expires in 24 hours. Open the page and confirm the request. "
-            "Hospital and doctor approval are separate owner checks. "
+            "Hospital, nurse and doctor approval are separate owner checks. "
             "If you did not register, you can ignore this message.",
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
@@ -227,8 +227,29 @@ def _links_context(request, form=None):
         raise PermissionDenied
     allowed = eligible(user)
     is_staff = user.role == User.Role.STAFF
+    is_nurse = user.role == User.Role.NURSE
     is_doctor = user.role == User.Role.DOCTOR
-    if is_staff:
+    if is_nurse:
+        links = (
+            LocumLink.objects.filter(hospital_id=user.hospital_id)
+            if user.hospital_id
+            else LocumLink.objects.none()
+        )
+        if allowed:
+            status = "Your nurse registration is verified."
+            if user.nurse_verification_expires_at:
+                expires = user.nurse_verification_expires_at
+                status += f" Registration verification expires {expires:%d %b %Y}."
+        elif user.nurse_verification_expired:
+            status = (
+                "Your NMCN registration verification has expired. Patient cases are paused "
+                "until the service owner re-verifies your registration."
+            )
+        elif not user.hospital or not user.hospital.is_approved:
+            status = "Your hospital is awaiting owner approval."
+        else:
+            status = "Your nurse registration verification is awaiting owner review."
+    elif is_staff:
         links = (
             LocumLink.objects.filter(hospital_id=user.hospital_id)
             if user.hospital_id
@@ -269,6 +290,7 @@ def _links_context(request, form=None):
         "page_obj": page,
         "form": form or InviteDoctorForm(),
         "is_staff_user": is_staff,
+        "is_nurse": is_nurse,
         "is_doctor": is_doctor,
         "eligible": allowed,
         "eligibility_message": status,
@@ -550,3 +572,38 @@ def on_call_window_delete(request, window_id):
         raise PermissionDenied
     messages.success(request, "On-call window removed.")
     return redirect("accounts:availability")
+
+
+def _nurses_context(request):
+    user = User.objects.filter(pk=request.user.pk).first()
+    if not user or user.role != User.Role.STAFF or not eligible(user):
+        raise PermissionDenied
+    nurses = User.objects.filter(role=User.Role.NURSE, hospital_id=user.hospital_id).order_by(
+        "first_name", "email"
+    )
+    page = Paginator(nurses, 20).get_page(request.GET.get("page"))
+    return {"user": user, "nurses": page.object_list, "page_obj": page}
+
+
+@private_page
+@login_required
+@require_http_methods(["GET"])
+def nurses(request):
+    return render(request, "accounts/nurses.html", _nurses_context(request))
+
+
+@private_page
+@login_required
+@sensitive_post_parameters()
+@require_POST
+def nurse_action(request, nurse_id, action):
+    if action not in {"deactivate", "reactivate"}:
+        raise PermissionDenied
+    set_nurse_active(request.user.pk, nurse_id, active=action == "reactivate")
+    messages.success(
+        request,
+        "Nurse account reactivated."
+        if action == "reactivate"
+        else "Nurse account deactivated. Their access has ended immediately.",
+    )
+    return redirect("accounts:nurses")

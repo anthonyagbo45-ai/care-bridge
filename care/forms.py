@@ -21,7 +21,7 @@ class DoctorChoiceField(forms.ModelChoiceField):
 
 def eligible_doctors(user, exclude_id=None):
     """Linked, verified, licence-current doctors for this hospital."""
-    if user.role != User.Role.STAFF or not user.hospital_id:
+    if user.role not in User.HOSPITAL_ROLES or not user.hospital_id:
         return User.objects.none()
     queryset = (
         User.objects.filter(
@@ -45,8 +45,37 @@ def eligible_doctors(user, exclude_id=None):
     return queryset
 
 
+def eligible_nurses(user):
+    """Verified, registration-current nurses of this hospital."""
+    if user.role != User.Role.STAFF or not user.hospital_id:
+        return User.objects.none()
+    return User.objects.filter(
+        Q(nurse_verification_expires_at__isnull=True)
+        | Q(nurse_verification_expires_at__gt=timezone.now()),
+        role=User.Role.NURSE,
+        hospital_id=user.hospital_id,
+        is_active=True,
+        nurse_verified=True,
+        email_verified_at__isnull=False,
+    ).order_by("first_name", "email")
+
+
+class NurseChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, user):
+        name = user.get_full_name() or user.email
+        return f"{name} · Nurse" + (
+            f" · {user.registration_number}" if user.registration_number else ""
+        )
+
+
 class CaseForm(forms.ModelForm):
     doctor = DoctorChoiceField(queryset=User.objects.none(), label="Hired locum doctor")
+    bedside_nurse = NurseChoiceField(
+        queryset=User.objects.none(),
+        required=False,
+        label="Bedside nurse (optional)",
+        help_text="The nurse with the patient who will communicate with the doctor.",
+    )
     consent_confirmed = forms.BooleanField(
         label=(
             "I confirm consent for sharing this case and the written consultation "
@@ -65,7 +94,7 @@ class CaseForm(forms.ModelForm):
 
     class Meta:
         model = Case
-        fields = ("doctor",) + CASE_FIELDS
+        fields = ("doctor", "bedside_nurse") + CASE_FIELDS
         widgets = {
             "presenting_complaint": forms.Textarea(attrs={"rows": 4}),
             "history": forms.Textarea(attrs={"rows": 3}),
@@ -95,8 +124,13 @@ class CaseForm(forms.ModelForm):
             "emergency procedures first — this app does not replace emergency care."
         )
         self.doctor_availability = {}
-        if user.role == User.Role.STAFF and user.hospital_id:
+        if user.role in User.HOSPITAL_ROLES and user.hospital_id:
             self.fields["doctor"].queryset = eligible_doctors(user)
+            if user.role == User.Role.STAFF:
+                self.fields["bedside_nurse"].queryset = eligible_nurses(user)
+            else:
+                # A nurse sending a case is the bedside nurse themselves.
+                del self.fields["bedside_nurse"]
             # For the off-duty acknowledgement / busy warning in the
             # template. The service re-checks at submit time regardless.
             for doctor in self.fields["doctor"].queryset:
@@ -201,3 +235,15 @@ class ReassignForm(forms.Form):
     def __init__(self, *args, user, current_doctor_id=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["doctor"].queryset = eligible_doctors(user, exclude_id=current_doctor_id)
+
+
+class MessageForm(forms.Form):
+    body = forms.CharField(
+        max_length=2000,
+        label="Message",
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=(
+            "Part of the clinical record: messages cannot be edited or deleted. "
+            "For emergencies follow onsite procedures — do not wait for a reply."
+        ),
+    )

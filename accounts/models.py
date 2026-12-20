@@ -25,10 +25,14 @@ class Hospital(models.Model):
 class User(AbstractUser):
     class Role(models.TextChoices):
         STAFF = "STAFF", "Hospital team member"
+        NURSE = "NURSE", "Nurse"
         DOCTOR = "DOCTOR", "Locum doctor"
 
     STAFF = Role.STAFF
+    NURSE = Role.NURSE
     DOCTOR = Role.DOCTOR
+    # Roles that belong to a hospital and act at the bedside / on site.
+    HOSPITAL_ROLES = (Role.STAFF, Role.NURSE)
     username = None
     email = models.EmailField(unique=True)
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.STAFF)
@@ -48,6 +52,12 @@ class User(AbstractUser):
     # keep working after migration; the owner must set an expiry the next
     # time they save that doctor's verification in the owner console.
     doctor_verification_expires_at = models.DateTimeField(null=True, blank=True)
+    # Nurse (NMCN) registration verification, mirroring the doctor licence
+    # pattern above. ``registration_number`` and ``verification_reference``
+    # are shared: a user is either a doctor or a nurse, never both.
+    nurse_verified = models.BooleanField(default=False)
+    nurse_verified_at = models.DateTimeField(null=True, blank=True)
+    nurse_verification_expires_at = models.DateTimeField(null=True, blank=True)
     # MFA (TOTP). The secret is only ever stored AES-GCM-encrypted under the
     # dedicated MFA_SECRET_KEY; see accounts/mfa.py. A pending secret belongs
     # to an unfinished enrollment and grants no access by itself.
@@ -69,10 +79,14 @@ class User(AbstractUser):
         constraints = [
             models.UniqueConstraint(Lower("email"), name="accounts_unique_email_lower"),
             models.CheckConstraint(
-                condition=models.Q(hospital__isnull=True) | models.Q(role="STAFF"),
+                condition=models.Q(hospital__isnull=True) | models.Q(role__in=["STAFF", "NURSE"]),
                 name="accounts_hospital_staff_only",
             ),
         ]
+
+    @property
+    def role_label(self):
+        return self.get_role_display()
 
     @property
     def mfa_enabled(self):
@@ -86,6 +100,21 @@ class User(AbstractUser):
             and self.doctor_verification_expires_at <= timezone.now()
         )
 
+    @property
+    def nurse_verification_expired(self):
+        return bool(
+            self.nurse_verified
+            and self.nurse_verification_expires_at
+            and self.nurse_verification_expires_at <= timezone.now()
+        )
+
+    def nurse_verification_current(self, now=None):
+        """True only for a verified nurse whose recorded expiry has not passed."""
+        if self.role != self.Role.NURSE or not self.nurse_verified:
+            return False
+        expires_at = self.nurse_verification_expires_at
+        return expires_at is None or expires_at > (now or timezone.now())
+
     def verification_current(self, now=None):
         """True only for a verified doctor whose recorded expiry has not passed."""
         if self.role != self.Role.DOCTOR or not self.doctor_verified:
@@ -96,8 +125,12 @@ class User(AbstractUser):
     def clean(self):
         super().clean()
         self.email = self.email.strip().lower()
-        if self.hospital_id and self.role != self.Role.STAFF:
-            raise ValidationError({"hospital": "Only hospital team members have a hospital."})
+        if self.hospital_id and self.role not in self.HOSPITAL_ROLES:
+            raise ValidationError(
+                {"hospital": "Only hospital team members and nurses have a hospital."}
+            )
+        if self.role == self.Role.NURSE and not self.hospital_id:
+            raise ValidationError({"hospital": "A nurse must belong to a hospital."})
         if self.doctor_verified and self.role != self.Role.DOCTOR:
             raise ValidationError({"doctor_verified": "Only a doctor can be verified as a doctor."})
         if self.role != self.Role.DOCTOR and (
@@ -105,6 +138,26 @@ class User(AbstractUser):
         ):
             raise ValidationError(
                 {"doctor_verified_at": "Only a doctor can have licence verification dates."}
+            )
+        if self.nurse_verified and self.role != self.Role.NURSE:
+            raise ValidationError({"nurse_verified": "Only a nurse can be verified as a nurse."})
+        if self.role != self.Role.NURSE and (
+            self.nurse_verified_at or self.nurse_verification_expires_at
+        ):
+            raise ValidationError(
+                {"nurse_verified_at": "Only a nurse can have registration verification dates."}
+            )
+        if (
+            self.nurse_verified_at
+            and self.nurse_verification_expires_at
+            and self.nurse_verification_expires_at <= self.nurse_verified_at
+        ):
+            raise ValidationError(
+                {
+                    "nurse_verification_expires_at": (
+                        "Verification expiry must be after the verification time."
+                    )
+                }
             )
         if (
             self.doctor_verified_at

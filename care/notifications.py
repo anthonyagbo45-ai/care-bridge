@@ -124,6 +124,11 @@ CONTENT = {
         "Please sign in to review it now.",
         "case",
     ),
+    Kind.CASE_MESSAGE: (
+        "Care Bridge: new case message",
+        "There is a new message on a case. Please sign in to read and reply.",
+        "case",
+    ),
 }
 
 # Generic notices that must still reach the doctor even though the event
@@ -231,10 +236,12 @@ def _recipient_still_authorized(row):
     case = Case.objects.select_related("hospital").filter(pk=row.case_id).first()
     if not case or not case.hospital.is_approved:
         return None
-    if row.kind in _ESCALATED_KINDS and recipient.role == User.Role.STAFF:
+    if row.kind in _ESCALATED_KINDS and recipient.role in User.HOSPITAL_ROLES:
         # Hospital side of an escalation: case creator, still waiting,
         # consent not withdrawn.
         if recipient.hospital_id != case.hospital_id or recipient.pk != case.created_by_id:
+            return None
+        if recipient.role == User.Role.NURSE and not recipient.nurse_verification_current():
             return None
         if case.consent_withdrawn:
             return None
@@ -280,7 +287,12 @@ def _recipient_still_authorized(row):
             return None
         return recipient
     if row.kind in _STAFF_KINDS:
-        if recipient.role != User.Role.STAFF or recipient.hospital_id != case.hospital_id:
+        if recipient.role not in User.HOSPITAL_ROLES or recipient.hospital_id != case.hospital_id:
+            return None
+        if recipient.role == User.Role.NURSE and (
+            not recipient.nurse_verification_current()
+            or recipient.pk not in (case.created_by_id, case.bedside_nurse_id)
+        ):
             return None
         status = case.status
         if row.kind == Kind.CASE_ACCEPTED and status not in (
@@ -304,6 +316,30 @@ def _recipient_still_authorized(row):
         ):
             return None
         return recipient
+    if row.kind == Kind.CASE_MESSAGE:
+        if case.consent_withdrawn or case.status in (
+            Case.Status.CANCELLED,
+            Case.Status.DECLINED,
+        ):
+            return None
+        if recipient.role == User.Role.DOCTOR:
+            if recipient.pk != case.doctor_id or not recipient.verification_current():
+                return None
+            link_active = LocumLink.objects.filter(
+                hospital_id=case.hospital_id,
+                doctor_id=recipient.pk,
+                state=LocumLink.State.ACTIVE,
+                accepted_at__isnull=False,
+            ).exists()
+            return recipient if link_active else None
+        if recipient.role in User.HOSPITAL_ROLES and recipient.hospital_id == case.hospital_id:
+            if recipient.role == User.Role.NURSE and (
+                not recipient.nurse_verification_current()
+                or recipient.pk not in (case.created_by_id, case.bedside_nurse_id)
+            ):
+                return None
+            return recipient
+        return None
     return None
 
 

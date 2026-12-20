@@ -1,12 +1,14 @@
 # Care Bridge
 
-A separate, focused Django app for a hospital team and its already hired locum
-doctors. Each case is a standalone handover, with patient details, vitals and
-reports. The doctor accepts the case, provides a written consultation and can
-use a private video call when appropriate. The hospital acknowledges the reply.
+A separate, focused Django app that bridges the gap between an off-site
+doctor and the nurses and patient who need them. Each case is a standalone
+handover, with patient details, vitals and reports. The doctor accepts the
+case, provides a written consultation, messages the bedside nurse on the
+case thread, and can use a private video call when appropriate. The
+hospital acknowledges the reply.
 
 The interface has three main screens: **Cases**, **New case** and **Consultation**.
-Named users sign in as hospital team members or locum doctors. Hospitals link
+Named users sign in as hospital team members, nurses, or locum doctors. Hospitals link
 only to their own engaged doctors; the doctor accepts the link before cases can
 be sent. The app does not assess urgency automatically. Emergency treatment and
 referral follow the hospital's onsite procedures, without waiting for remote care.
@@ -96,22 +98,36 @@ PowerShell window, `cd care-bridge`, activate the venv the same way, and run
    and confirms their email. The owner verifies the registration against the
    authorized source, records a verification reference and licence expiry.
    Registration never self-approves.
-4. **Link** — the hospital invites the verified doctor by exact email from
+4. **Nurses** — each nurse chooses **Create an account**, selects the
+   **Nurse** role, picks their approved hospital, and enters their NMCN
+   registration number. The owner verifies the registration in the owner
+   console and records the verification reference and expiry, mirroring
+   doctor licence verification. Hospital staff see their nurses under
+   **Nurses** and can deactivate an account immediately when a nurse
+   leaves; deactivation ends case access at once.
+5. **Link** — the hospital invites the verified doctor by exact email from
    **Doctors**; the doctor accepts under **Hospitals**. Cases can then be
-   sent. Use two browser profiles to work as hospital and doctor on one
-   machine.
+   sent. Use separate browser profiles to work as hospital, nurse and
+   doctor on one machine.
 
 ## The main journey
 
-1. Sign in as the hospital and choose **New case**.
+1. Sign in as a nurse (or hospital team member) and choose **New case**.
+   A nurse sees only cases they sent or are the named bedside nurse for;
+   hospital staff see the hospital's cases.
 2. Enter the patient details and measured vitals, select the engaged
-   doctor and record the patient's or representative's actual sharing decision.
+   doctor (staff may also name the bedside nurse) and record the patient's
+   or representative's actual sharing decision.
 3. Send the case. The hospital sees **Awaiting doctor acceptance**.
 4. Sign in as the doctor, open the assigned case and choose **Accept case**.
 5. Review the details and available reports. Write the assessment,
    recommendations and follow-up/escalation advice. Confirm the final response
    with the doctor's password.
-6. The hospital sees **New updates are available**, chooses **Show updates**,
+6. Throughout, the bedside nurse and doctor can message each other on the
+   case thread — new observations, condition changes, questions. Messages
+   are part of the clinical record and cannot be edited or deleted;
+   notification emails carry no message content or patient details.
+7. The hospital sees **New updates are available**, chooses **Show updates**,
    reads the reply and confirms it has been seen. The response is retained and
    cannot be overwritten. If the doctor later needs to correct it, they add a
    separate dated correction (with reason and password confirmation); the

@@ -8,7 +8,7 @@ from .models import DoctorAvailability, Hospital, MfaAuditEvent, OnCallWindow, U
 
 admin.site.site_header = "Care Bridge owner"
 admin.site.site_title = "Care Bridge"
-admin.site.index_title = "Hospital and doctor approvals"
+admin.site.index_title = "Hospital, nurse and doctor approvals"
 
 
 class OwnerOnlyAdmin:
@@ -52,10 +52,12 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
         "email_verified_at",
         "doctor_verified",
         "doctor_verification_expires_at",
+        "nurse_verified",
+        "nurse_verification_expires_at",
         "mfa_status",
     )
     actions = ("reset_mfa",)
-    list_filter = ("role", "is_active", "doctor_verified")
+    list_filter = ("role", "is_active", "doctor_verified", "nurse_verified")
     search_fields = ("email", "first_name", "registration_number")
     fieldsets = (
         (None, {"fields": ("email", "password")}),
@@ -70,6 +72,9 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
                     "verification_reference",
                     "doctor_verified_at",
                     "doctor_verification_expires_at",
+                    "nurse_verified",
+                    "nurse_verified_at",
+                    "nurse_verification_expires_at",
                 )
             },
         ),

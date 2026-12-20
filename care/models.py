@@ -51,6 +51,17 @@ class Case(models.Model):
     doctor = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="assigned_cases"
     )
+    # The named nurse at the bedside communicating with the doctor.
+    # Set automatically when a nurse sends the case; hospital staff may
+    # name one when sending. A nurse sees cases they created or are the
+    # named bedside nurse for — never the hospital's whole inbox.
+    bedside_nurse = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="bedside_cases",
+    )
     patient_name = models.CharField(max_length=160)
     patient_reference = models.CharField(max_length=60, blank=True)
     age_years = models.PositiveSmallIntegerField(validators=[MaxValueValidator(120)])
@@ -247,6 +258,7 @@ class CaseEvent(models.Model):
         ACCEPT_ESCALATED = "ACCEPT_ESCALATED", "Acceptance escalated"
         RESPOND_REMINDER = "RESPOND_REMINDER", "Response reminder sent"
         RESPOND_ESCALATED = "RESPOND_ESCALATED", "Response escalated"
+        MESSAGE_SENT = "MESSAGE_SENT", "Message sent"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     case = models.ForeignKey(Case, on_delete=models.PROTECT, related_name="events")
@@ -263,6 +275,43 @@ class CaseEvent(models.Model):
 
     class Meta:
         ordering = ["created_at"]
+
+
+class CaseMessage(models.Model):
+    """Append-only message between the bedside team and the assigned doctor.
+
+    The communication bridge on a case: the nurse updates the doctor
+    (new observations, condition change, questions) and the doctor
+    replies. Messages are part of the clinical record — immutable once
+    sent; a correction is a new message. No attachments: reports stay
+    in the scanned report flow.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    case = models.ForeignKey(Case, on_delete=models.PROTECT, related_name="messages")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="case_messages"
+    )
+    # Role snapshot at send time, so the record stays truthful even if
+    # the author's account role later changes.
+    author_role = models.CharField(max_length=10)
+    body = models.TextField(max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["case", "created_at"])]
+
+    def save(self, *args, **kwargs):
+        if self.pk and CaseMessage.objects.filter(pk=self.pk).exists():
+            raise ValidationError("A sent case message cannot be edited.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("A sent case message cannot be deleted.")
+
+    def __str__(self):
+        return f"Case message {self.pk}"
 
 
 class Report(models.Model):
@@ -319,6 +368,7 @@ class NotificationOutbox(models.Model):
         RESPOND_REMINDER = "RESPOND_REMINDER", "Response reminder"
         ACCEPT_ESCALATED = "ACCEPT_ESCALATED", "Acceptance escalated"
         RESPOND_ESCALATED = "RESPOND_ESCALATED", "Response escalated"
+        CASE_MESSAGE = "CASE_MESSAGE", "Case message"
 
     class State(models.TextChoices):
         PENDING = "PENDING", "Pending"

@@ -9,7 +9,7 @@ import json
 from django.db.models import Count, Max
 from django.utils.crypto import salted_hmac
 
-from .models import Report, ResponseCorrection, VideoSession
+from .models import CaseMessage, Report, ResponseCorrection, VideoSession
 
 
 def _revision(user_id, scope, state):
@@ -36,8 +36,12 @@ def case_revision(user_id, case):
         .order_by("pk")
         .values_list("pk", "acknowledged_at")
     )
+    messages_state = CaseMessage.objects.filter(case=case).aggregate(
+        count=Count("pk"), latest=Max("created_at")
+    )
     state = [
         case.updated_at,
+        messages_state,
         case.status,
         case.review_mode,
         case.video_consent_at,

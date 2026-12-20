@@ -10,7 +10,15 @@ from django.utils import timezone
 from accounts.availability import OFF_DUTY, availability_for_doctor_id
 from accounts.models import Hospital, LocumLink, User
 
-from .models import Case, CaseEvent, NotificationOutbox, Response, ResponseCorrection, VideoSession
+from .models import (
+    Case,
+    CaseEvent,
+    CaseMessage,
+    NotificationOutbox,
+    Response,
+    ResponseCorrection,
+    VideoSession,
+)
 from .notifications import queue_notification
 from .urgency import URGENCY_RANK
 
@@ -47,6 +55,9 @@ def _actor(user_id):
         raise PermissionDenied
     if user.role == User.Role.DOCTOR:
         if not user.verification_current() or user.hospital_id:
+            raise PermissionDenied
+    elif user.role == User.Role.NURSE:
+        if not user.hospital_id or not user.nurse_verification_current():
             raise PermissionDenied
     elif user.role != User.Role.STAFF or not user.hospital_id:
         raise PermissionDenied
@@ -87,10 +98,21 @@ def require_case(user_id, case_id, write=False):
         with transaction.atomic():
             return require_case(user_id, case_id, write=write)
     user = _actor(user_id)
-    scope = Case.objects.filter(pk=case_id).values("hospital_id", "doctor_id").first()
+    scope = (
+        Case.objects.filter(pk=case_id)
+        .values("hospital_id", "doctor_id", "created_by_id", "bedside_nurse_id")
+        .first()
+    )
     if not scope:
         raise PermissionDenied
     if user.role == User.Role.STAFF and user.hospital_id != scope["hospital_id"]:
+        raise PermissionDenied
+    if user.role == User.Role.NURSE and (
+        user.hospital_id != scope["hospital_id"]
+        or user.pk not in (scope["created_by_id"], scope["bedside_nurse_id"])
+    ):
+        # Least privilege: a nurse sees only cases they sent or are the
+        # named bedside nurse for, never the hospital's whole inbox.
         raise PermissionDenied
     if user.role == User.Role.DOCTOR and user.pk != scope["doctor_id"]:
         raise PermissionDenied
@@ -141,6 +163,11 @@ def authorized_list(user_id):
         if user.role == User.Role.STAFF:
             hospital = _hospital(user.hospital_id)
             cases = Case.objects.filter(hospital=hospital)
+        elif user.role == User.Role.NURSE:
+            hospital = _hospital(user.hospital_id)
+            cases = Case.objects.filter(hospital=hospital).filter(
+                Q(created_by=user) | Q(bedside_nurse=user)
+            )
         else:
             cases = Case.objects.filter(
                 consent_withdrawn_at__isnull=True,
@@ -150,15 +177,40 @@ def authorized_list(user_id):
                 hospital__locum_links__state=LocumLink.State.ACTIVE,
                 hospital__locum_links__accepted_at__isnull=False,
             )
-        yield user, cases.select_related("doctor", "hospital").order_by("-created_at")
+        yield (
+            user,
+            cases.select_related("doctor", "hospital", "created_by", "bedside_nurse").order_by(
+                "-created_at"
+            ),
+        )
 
 
 def create_case(user_id, data):
     with transaction.atomic():
         user = _actor(user_id)
-        if user.role != User.Role.STAFF:
+        if user.role not in User.HOSPITAL_ROLES:
             raise PermissionDenied
         hospital = _hospital(user.hospital_id)
+        # Bedside nurse: the sending nurse themselves, or a verified
+        # nurse of this hospital named by hospital staff.
+        bedside_nurse = None
+        if user.role == User.Role.NURSE:
+            bedside_nurse = user
+        elif data.get("bedside_nurse"):
+            selected_nurse = data["bedside_nurse"]
+            nurse_id = getattr(selected_nurse, "pk", selected_nurse)
+            bedside_nurse = User.objects.filter(
+                Q(nurse_verification_expires_at__isnull=True)
+                | Q(nurse_verification_expires_at__gt=timezone.now()),
+                pk=nurse_id,
+                role=User.Role.NURSE,
+                hospital=hospital,
+                is_active=True,
+                email_verified_at__isnull=False,
+                nurse_verified=True,
+            ).first()
+            if not bedside_nurse:
+                raise PermissionDenied
         selected = data.get("doctor")
         doctor_id = getattr(selected, "pk", selected)
         link = (
@@ -199,6 +251,7 @@ def create_case(user_id, data):
             hospital=hospital,
             created_by=user,
             doctor=doctor,
+            bedside_nurse=bedside_nurse,
             doctor_availability_at_send=availability.status,
             off_duty_acknowledged_at=now
             if availability.status == OFF_DUTY and acknowledged
@@ -225,6 +278,7 @@ def perform_action(user_id, case_id, action, *, video_consent=False):
     with authorized_case(user_id, case_id) as (user, case, _link):
         doctor = user.role == User.Role.DOCTOR
         staff = user.role == User.Role.STAFF
+        hospital_side = user.role in User.HOSPITAL_ROLES
         now = timezone.now()
         if action == "accept":
             if not doctor:
@@ -253,7 +307,7 @@ def perform_action(user_id, case_id, action, *, video_consent=False):
             case.status = Case.Status.CANCELLED
             event = CaseEvent.Event.CANCELLED
         elif action == "acknowledge":
-            if not staff:
+            if not hospital_side:
                 raise PermissionDenied
             if (
                 case.status != Case.Status.RESPONDED
@@ -275,7 +329,7 @@ def perform_action(user_id, case_id, action, *, video_consent=False):
             case.review_mode = Case.ReviewMode.VIDEO
             event = CaseEvent.Event.VIDEO_REQUESTED
         elif action == "video-consent":
-            if not staff:
+            if not hospital_side:
                 raise PermissionDenied
             if case.consent_withdrawn:
                 raise Conflict("Consent has been withdrawn for this case.")
@@ -399,7 +453,7 @@ def withdraw_consent(user_id, case_id, data):
     and cannot be undone in the app; re-consent needs a new case.
     """
     with authorized_case(user_id, case_id) as (user, case, _link):
-        if user.role != User.Role.STAFF:
+        if user.role not in User.HOSPITAL_ROLES:
             raise PermissionDenied
         if case.consent_withdrawn:
             raise Conflict("Consent withdrawal has already been recorded for this case.")
@@ -595,3 +649,42 @@ def reassign_case(user_id, case_id, data):
             dedupe_suffix=now.isoformat(),
         )
         return case
+
+
+def send_message(user_id, case_id, body):
+    """Append a message to the case thread and notify the other side.
+
+    Hospital side (bedside nurse / staff) messages notify the doctor;
+    doctor messages notify the case creator and the named bedside nurse.
+    Emails carry no message content or patient details. Messaging ends
+    with consent withdrawal, cancellation or decline; the thread stays
+    readable to the hospital as part of its record.
+    """
+    body = (body or "").strip()
+    if not body:
+        raise ValidationError({"body": "Write a message first."})
+    if len(body) > 2000:
+        raise ValidationError({"body": "Messages are limited to 2,000 characters."})
+    with authorized_case(user_id, case_id) as (user, case, _link):
+        if case.consent_withdrawn:
+            raise Conflict("Consent has been withdrawn for this case.")
+        if case.status in (Case.Status.CANCELLED, Case.Status.DECLINED):
+            raise Conflict("Messaging is closed for this case.")
+        message = CaseMessage(case=case, author=user, author_role=user.role, body=body)
+        message.full_clean()
+        message.save()
+        CaseEvent.objects.create(case=case, actor=user, event=CaseEvent.Event.MESSAGE_SENT)
+        if user.role == User.Role.DOCTOR:
+            recipients = {case.created_by_id, case.bedside_nurse_id}
+        else:
+            recipients = {case.doctor_id}
+        for recipient_id in recipients:
+            if recipient_id:
+                queue_notification(
+                    NotificationOutbox.Kind.CASE_MESSAGE,
+                    case,
+                    recipient_id,
+                    user.pk,
+                    dedupe_suffix=str(message.pk),
+                )
+        return message

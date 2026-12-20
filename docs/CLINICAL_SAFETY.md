@@ -49,7 +49,7 @@ medical and health guidelines.
 | 2.6 | Doctor availability honesty: Available/Busy/Off duty + on-call windows are self-reported; sending to an off-duty doctor requires a recorded acknowledgement; the app never hard-blocks or pretends availability guarantees a response. | ✅ (feature) / ⬜ (ward policy on relying on it) |
 | 2.7 | Patient identity verification at the bedside before the consultation (two identifiers, confirmed by the nurse with the doctor at the start of a video call). | ⬜ (procedure; no in-app identity check) / 🏥 |
 | 2.8 | Doctor identity verified before account approval; only hospital-linked, verified doctors can receive cases. | ✅ (approval + locum links) |
-| 2.9 | Nurse identity/role: nurses currently act under generic hospital-staff accounts. A dedicated nurse role with individual accountability (and NMCN registration check, §5) is a known gap. | ⬜ |
+| 2.9 | Nurse identity/role: dedicated nurse role with individual named accounts, NMCN registration verification with expiry (mirroring doctor licence checks), least-privilege case scoping (own + named bedside cases), hospital deactivation with immediate access loss, and an append-only nurse↔doctor case message thread. | ✅ (mechanism) / 🏥 (real NMCN verification process) |
 | 2.10 | Structured handover (e.g. SBAR: Situation, Background, Assessment, Recommendation) so critical information is not forgotten. Current case form captures complaint/vitals/reports but is not SBAR-structured. | 🟡 / ⬜ |
 | 2.11 | Vital signs captured with the case and visible beside the video call. | ✅ |
 | 2.12 | Follow-up ownership: every consultation that needs follow-up has a named owner and due time. (Roadmap item: follow-up tasks/reminders — not yet built; manage by ward procedure until then.) | ⬜ |
@@ -100,7 +100,7 @@ with a data-protection professional against the Act and NDPC guidance.
 |---|------|--------|
 | 5.1 | Doctors: MDCN registration and a current practising licence verified before approval; licence verification expiry recorded, and expired doctors cannot be invited, accept, or respond. Existing verified doctors need real expiry dates entered. | ✅ (mechanism) / ⬜ (real dates) / 🏥 (verification process) |
 | 5.2 | Doctors practise within the MDCN Code of Medical Ethics and their scope of competence; engagement terms state this, plus response expectations and documentation duties. | ⬜ / 🏥 |
-| 5.3 | Nurses: NMCN registration verified for staff acting as nurses in the app. (Depends on the nurse-role gap, §2.9.) | ⬜ / 🏥 |
+| 5.3 | Nurses: NMCN registration verified before a nurse account can access cases; verification expiry recorded and expired nurses cannot send cases or messages; hospital staff can deactivate a nurse immediately. Real registration checks against the authorised source remain an owner process. | ✅ (mechanism) / ⬜ (real dates) / 🏥 (verification process) |
 | 5.4 | Facility registration/licensing current for each hospital using the app (state requirements; HEFAMAA where applicable, e.g. Lagos). Confirm per facility. | 🏥 |
 | 5.5 | Audit trail: case events, urgency changes, reassignments, consent withdrawal, and owner actions are recorded; clinical corrections are append-only and require hospital re-acknowledgement — originals are never silently edited. | ✅ |
 | 5.6 | Acknowledgement loop: hospital acknowledges the doctor's response (and any correction), closing the communication loop. | ✅ |
@@ -156,7 +156,7 @@ advice, and the sign-off table below is complete.**
 
 ## 8. Open decisions for the owner
 
-1. Nurse role with individual accounts and NMCN registration check (§2.9, §5.3) — build next?
+1. Nurse role built (§2.9, §5.3): confirm the real NMCN verification process and enter real expiry dates for verified nurses.
 2. SBAR-structured handover form (§2.10) and follow-up tasks/reminders (§2.12) — roadmap order.
 3. Clinical tuning of urgency response targets with a clinician (§2.3).
 4. Mandatory MFA rollout and shared-ward-device policy (§6.1).

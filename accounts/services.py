@@ -15,10 +15,16 @@ def _eligible_current(user, hospital=None):
         return False
     if user.role == User.Role.DOCTOR:
         return user.verification_current() and user.hospital_id is None
-    if user.role == User.Role.STAFF and user.hospital_id:
+    if user.role in User.HOSPITAL_ROLES and user.hospital_id:
         if hospital is None or hospital.pk != user.hospital_id:
             hospital = Hospital.objects.filter(pk=user.hospital_id).first()
-        return bool(hospital and hospital.is_approved)
+        if not hospital or not hospital.is_approved:
+            return False
+        # Nurses additionally need current NMCN registration verification,
+        # mirroring the doctor licence gate.
+        if user.role == User.Role.NURSE:
+            return user.nurse_verification_current()
+        return True
     return False
 
 
@@ -63,7 +69,7 @@ def locked_actor_scope(user_id, hospital_id=None):
         actor = User.objects.select_for_update().filter(pk=user_id).first()
         if not actor or not actor.is_active or not actor.email_verified_at:
             raise PermissionDenied
-        scope_id = actor.hospital_id if actor.role == User.Role.STAFF else hospital_id
+        scope_id = actor.hospital_id if actor.role in User.HOSPITAL_ROLES else hospital_id
         hospital = Hospital.objects.select_for_update().filter(pk=scope_id).first()
         if not hospital or not hospital.is_approved or not _eligible_current(actor, hospital):
             raise PermissionDenied
@@ -118,3 +124,27 @@ def change_link(user_id, link_id, action):
             link.accepted_at = timezone.now() if action == "accept" else None
         link.save(update_fields=["state", "accepted_at"])
         return link
+
+
+def set_nurse_active(user_id, nurse_id, active):
+    """Hospital staff deactivate/reactivate one of their own nurses.
+
+    Deactivation is immediate: ``is_active=False`` fails every eligibility
+    and case-authorization check, and existing sessions stop being
+    accepted by Django authentication. The owner can do the same (and
+    more) in the owner console. Nurses cannot deactivate each other.
+    """
+    with locked_actor_scope(user_id) as (actor, hospital):
+        if actor.role != User.Role.STAFF:
+            raise PermissionDenied
+        nurse = (
+            User.objects.select_for_update()
+            .filter(pk=nurse_id, role=User.Role.NURSE, hospital=hospital)
+            .first()
+        )
+        if not nurse:
+            raise PermissionDenied
+        if nurse.is_active != active:
+            nurse.is_active = active
+            nurse.save(update_fields=["is_active"])
+        return nurse
