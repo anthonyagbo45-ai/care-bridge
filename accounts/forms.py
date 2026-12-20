@@ -30,11 +30,20 @@ class RegistrationForm(forms.Form):
         required=False,
         help_text="Hospital team members: enter your hospital name. Owner approval is required.",
     )
+    hospital = forms.ModelChoiceField(
+        queryset=Hospital.objects.none(),
+        required=False,
+        label="Your hospital",
+        help_text="Nurses: choose the approved hospital you work at.",
+    )
     registration_number = forms.CharField(
         max_length=100,
         required=False,
-        label="Medical registration number",
-        help_text="Doctors: provide the number for the owner to verify.",
+        label="Professional registration number",
+        help_text=(
+            "Doctors: your medical registration number. "
+            "Nurses: your NMCN registration number. The owner verifies it."
+        ),
     )
     password1 = forms.CharField(
         label="Password",
@@ -43,6 +52,13 @@ class RegistrationForm(forms.Form):
         help_text=password_validation.password_validators_help_text_html(),
     )
     password2 = forms.CharField(label="Confirm password", strip=False, widget=forms.PasswordInput)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Nurses join an already-approved hospital; they never create one.
+        self.fields["hospital"].queryset = Hospital.objects.filter(is_approved=True).order_by(
+            "name"
+        )
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()
@@ -54,6 +70,11 @@ class RegistrationForm(forms.Form):
             self.add_error("hospital_name", "Enter your hospital name.")
         if role == User.Role.DOCTOR and not data.get("registration_number"):
             self.add_error("registration_number", "Enter your medical registration number.")
+        if role == User.Role.NURSE:
+            if not data.get("hospital"):
+                self.add_error("hospital", "Choose the approved hospital you work at.")
+            if not data.get("registration_number"):
+                self.add_error("registration_number", "Enter your NMCN registration number.")
         if data.get("password1") and data.get("password2"):
             if data["password1"] != data["password2"]:
                 self.add_error("password2", "The passwords do not match.")
@@ -74,6 +95,8 @@ class RegistrationForm(forms.Form):
         hospital = None
         if data["role"] == User.Role.STAFF:
             hospital = Hospital.objects.create(name=data["hospital_name"])
+        elif data["role"] == User.Role.NURSE:
+            hospital = data["hospital"]
         return User.objects.create_user(
             email=data["email"],
             password=data["password1"],
@@ -81,7 +104,7 @@ class RegistrationForm(forms.Form):
             role=data["role"],
             hospital=hospital,
             registration_number=data["registration_number"]
-            if data["role"] == User.Role.DOCTOR
+            if data["role"] in (User.Role.DOCTOR, User.Role.NURSE)
             else "",
         )
 
@@ -124,6 +147,27 @@ class AdminUserChangeForm(UserChangeForm):
                     "doctor_verification_expires_at",
                     "Verification expiry must be in the future for a verified doctor. "
                     "Re-verify the licence, or untick doctor verified.",
+                )
+        if data.get("nurse_verified"):
+            if not data.get("registration_number", "").strip():
+                self.add_error(
+                    "registration_number", "Record the nurse's NMCN registration number."
+                )
+            if not data.get("verification_reference", "").strip():
+                self.add_error(
+                    "verification_reference", "Record your independent verification reference."
+                )
+            expires_at = data.get("nurse_verification_expires_at")
+            if not expires_at:
+                self.add_error(
+                    "nurse_verification_expires_at",
+                    "Record when this registration verification expires and must be re-checked.",
+                )
+            elif expires_at <= timezone.now():
+                self.add_error(
+                    "nurse_verification_expires_at",
+                    "Verification expiry must be in the future for a verified nurse. "
+                    "Re-verify the registration, or untick nurse verified.",
                 )
         return data
 

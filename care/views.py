@@ -28,6 +28,7 @@ from .forms import (
     CaseForm,
     ConsentWithdrawalForm,
     CorrectionForm,
+    MessageForm,
     ReassignForm,
     ReportUploadForm,
     ResponseForm,
@@ -44,6 +45,7 @@ from .services import (
     finalize_response,
     perform_action,
     reassign_case,
+    send_message,
     withdraw_consent,
 )
 from .updates import case_revision, inbox_revision
@@ -107,6 +109,7 @@ ATTENTION_STATUSES = {
     User.Role.DOCTOR: (Case.Status.PENDING, Case.Status.IN_REVIEW),
     # Corrections return a case to RESPONDED, so they are included here.
     User.Role.STAFF: (Case.Status.RESPONDED,),
+    User.Role.NURSE: (Case.Status.RESPONDED,),
 }
 
 
@@ -144,7 +147,7 @@ def _apply_filters(request, user, cases):
     # Person choices come from the unfiltered authorized scope, so a user can
     # only ever pick (or probe) people already connected to their cases, and
     # combining filters never makes a valid choice disappear.
-    if user.role == User.Role.STAFF:
+    if user.role in User.HOSPITAL_ROLES:
         person_choices = list(
             User.objects.filter(pk__in=cases.values("doctor_id"))
             .order_by("first_name", "last_name", "email")
@@ -310,7 +313,7 @@ def case_list(request):
         filtered, filter_context = _apply_filters(request, user, cases)
         page = Paginator(filtered, 20).get_page(request.GET.get("page"))
         page.object_list = attach_urgency_info(list(page.object_list))
-        if user.role == User.Role.STAFF:
+        if user.role in User.HOSPITAL_ROLES:
             # Only doctors with an active link to this hospital reveal
             # their current availability; revoked-link history shows none.
             active_doctor_ids = set(
@@ -335,6 +338,7 @@ def case_list(request):
                 "page_obj": page,
                 "total_count": total_count,
                 "is_staff_user": user.role == User.Role.STAFF,
+                "is_nurse": user.role == User.Role.NURSE,
                 "is_doctor": user.role == User.Role.DOCTOR,
                 "updates_revision": revision,
                 **filter_context,
@@ -391,7 +395,7 @@ def case_updates(request, case_id):
 @require_http_methods(["GET", "POST"])
 def case_create(request):
     with authorized_list(request.user.pk) as (user, _cases):
-        if user.role != User.Role.STAFF:
+        if user.role not in User.HOSPITAL_ROLES:
             raise PermissionDenied
         form = CaseForm(request.POST if request.method == "POST" else None, user=user)
         if request.method == "POST" and form.is_valid():
@@ -414,6 +418,7 @@ def _render_detail(
     withdrawal_form=None,
     urgency_form=None,
     reassign_form=None,
+    message_form=None,
     status=200,
 ):
     from .media import configured
@@ -430,6 +435,8 @@ def _render_detail(
         )
         doctor = user.role == User.Role.DOCTOR
         staff = user.role == User.Role.STAFF
+        nurse = user.role == User.Role.NURSE
+        hospital_side = user.role in User.HOSPITAL_ROLES
         in_review = case.status == Case.Status.IN_REVIEW
         response = Response.objects.filter(case=case).select_related("doctor").first()
         active_video = VideoSession.objects.filter(case=case, ended_at__isnull=True).first()
@@ -463,12 +470,17 @@ def _render_detail(
             "response": response,
             "reports": list(case.reports.all()),
             "is_staff_user": staff,
+            "is_nurse": nurse,
             "is_doctor": doctor,
+            "messages_thread": list(case.messages.select_related("author").all()),
+            "can_message": not case.consent_withdrawn
+            and case.status not in (Case.Status.CANCELLED, Case.Status.DECLINED),
+            "message_form": message_form or MessageForm(),
             "can_accept": doctor and case.status == Case.Status.PENDING,
             "can_respond": doctor and in_review,
-            "can_ack": staff and case.status == Case.Status.RESPONDED,
+            "can_ack": hospital_side and case.status == Case.Status.RESPONDED,
             "can_cancel": staff and case.status in (Case.Status.PENDING, Case.Status.IN_REVIEW),
-            "can_upload": staff
+            "can_upload": hospital_side
             and not case.consent_withdrawn
             and case.status in (Case.Status.PENDING, Case.Status.IN_REVIEW),
             "corrections": list(
@@ -481,10 +493,10 @@ def _render_detail(
             and not case.consent_withdrawn
             and case.status in (Case.Status.RESPONDED, Case.Status.ACKNOWLEDGED),
             "correction_form": correction_form or CorrectionForm(),
-            "can_withdraw_consent": staff and not case.consent_withdrawn,
+            "can_withdraw_consent": hospital_side and not case.consent_withdrawn,
             "withdrawal_form": withdrawal_form or ConsentWithdrawalForm(),
             "can_request_video": doctor and in_review and case.review_mode == Case.ReviewMode.TEXT,
-            "can_record_video_consent": staff
+            "can_record_video_consent": hospital_side
             and not case.consent_withdrawn
             and in_review
             and case.review_mode == Case.ReviewMode.VIDEO
@@ -571,7 +583,7 @@ def case_correct(request, case_id):
 @require_POST
 def case_withdraw_consent(request, case_id):
     with authorized_case(request.user.pk, case_id) as (user, case, _link):
-        if user.role != User.Role.STAFF:
+        if user.role not in User.HOSPITAL_ROLES:
             raise PermissionDenied
         form = ConsentWithdrawalForm(request.POST)
         if form.is_valid():
@@ -622,3 +634,22 @@ def case_reassign(request, case_id):
                 messages.success(request, "Case reassigned. The new doctor has been notified.")
                 return redirect("care:case-detail", case_id=case_id)
         return _render_detail(request, case_id, reassign_form=form, status=400)
+
+
+@private_view
+@require_POST
+def case_message(request, case_id):
+    if not _hit("case-message", str(request.user.pk), 20, 60):
+        response = HttpResponse("Too many messages. Try again shortly.", status=429)
+        response["Retry-After"] = "60"
+        return response
+    form = MessageForm(request.POST)
+    if form.is_valid():
+        try:
+            send_message(request.user.pk, case_id, form.cleaned_data["body"])
+        except ValidationError as error:
+            _form_errors(form, error)
+        else:
+            messages.success(request, "Message sent.")
+            return redirect("care:case-detail", case_id=case_id)
+    return _render_detail(request, case_id, message_form=form, status=400)

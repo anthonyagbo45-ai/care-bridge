@@ -375,3 +375,18 @@ Clinical safety and go-live readiness are tracked separately in
 [CLINICAL_SAFETY.md](CLINICAL_SAFETY.md) — an engineering checklist with honest
 implemented/partial/not-yet/external-sign-off status per item. Passing tests
 here do not establish clinical, legal, or regulatory approval.
+
+
+## Nurse role and case messaging
+
+Verified by `care/test_nurse_role.py`: nurse registration at an approved
+hospital with NMCN number (unapproved hospital rejected), owner-verification
+gate, expiry pausing case sending/messaging, least-privilege scoping
+(own + named bedside cases only), staff naming a bedside nurse, nurse
+acknowledgement and consent withdrawal, hospital deactivation ending
+access immediately, append-only nurse↔doctor messages with audit events,
+privacy-safe message notification emails (no content or patient details),
+consent withdrawal closing messaging, video-room access for the bedside
+nurse, and pending-MFA isolation for nurse accounts. Real NMCN register
+checks and real expiry dates remain an owner process (see
+`docs/CLINICAL_SAFETY.md` §5.3).

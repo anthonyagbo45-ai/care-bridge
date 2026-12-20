@@ -20,12 +20,13 @@
       {% if user.is_authenticated %}
         <nav class="main-nav" aria-label="Main navigation">
           <a href="{% url 'care:case-list' %}" {% if request.resolver_match.app_name == 'care' %}aria-current="page"{% endif %}>Cases</a>
-          <a href="{% url 'accounts:links' %}" {% if request.resolver_match.url_name == 'links' %}aria-current="page"{% endif %}>{% if user.role == 'STAFF' %}Doctors{% else %}Hospitals{% endif %}</a>
+          <a href="{% url 'accounts:links' %}" {% if request.resolver_match.url_name == 'links' %}aria-current="page"{% endif %}>{% if user.role == 'DOCTOR' %}Hospitals{% else %}Doctors{% endif %}</a>
+          {% if user.role == 'STAFF' %}<a href="{% url 'accounts:nurses' %}" {% if request.resolver_match.url_name == 'nurses' %}aria-current="page"{% endif %}>Nurses</a>{% endif %}
           {% if user.role == 'DOCTOR' %}<a href="{% url 'accounts:availability' %}" {% if request.resolver_match.url_name == 'availability' %}aria-current="page"{% endif %}>Availability</a>{% endif %}
           <a href="{% url 'accounts:security' %}" {% if request.resolver_match.url_name == 'security' %}aria-current="page"{% endif %}>Security</a>
         </nav>
         <div class="account-area">
-          <span class="account-name">{{ user.get_full_name|default:user.email }}<small>{% if user.role == 'STAFF' %}{{ user.hospital.name }}{% else %}Locum doctor{% endif %}</small></span>
+          <span class="account-name">{{ user.get_full_name|default:user.email }}<small>{% if user.role == 'DOCTOR' %}Locum doctor{% elif user.role == 'NURSE' %}Nurse · {{ user.hospital.name }}{% else %}{{ user.hospital.name }}{% endif %}</small></span>
           <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="button button-quiet button-small" type="submit">Sign out</button></form>
         </div>
       {% else %}
@@ -37,7 +38,7 @@
     {% if messages %}<div class="messages" aria-live="polite">{% for message in messages %}<div class="notice {% if message.tags %}notice-{{ message.tags }}{% endif %}">{{ message }}</div>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer class="site-footer"><div><span>Care Bridge</span><span>Hospital teams and their locum doctors, connected</span></div></footer>
+  <footer class="site-footer"><div><span>Care Bridge</span><span>Hospital teams, nurses and their locum doctors, connected</span></div></footer>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

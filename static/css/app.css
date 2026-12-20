@@ -58,3 +58,9 @@
 .timeline-list li{padding:10px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px;font-size:13px}
 .timeline-list li:first-child{border-top:0;padding-top:0}
 .timeline-list small{color:var(--muted);font-size:11px}
+
+.message-thread{display:grid;gap:.75rem;margin-bottom:1rem}
+.case-message{border:1px solid var(--line);border-radius:12px;padding:.75rem 1rem;background:var(--white)}
+.case-message-own{background:#eef6f1}
+.message-byline{margin:0 0 .35rem}
+.case-message p:last-child{margin-bottom:0}

@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Your nurses{% endblock %}
+{% block content %}
+<div class="page-heading"><span class="eyebrow">{{ user.hospital.name }}</span><h1>Your nurses</h1><p>Nurses with named accounts at your hospital. Only verified nurses with current NMCN registration can send cases or message doctors.</p></div>
+<section class="card" aria-labelledby="nurses-heading"><div class="card-heading"><h2 id="nurses-heading">Nurse accounts</h2></div>
+<div class="connection-list">{% for nurse in nurses %}<article class="connection-row"><div><h3>{{ nurse.get_full_name|default:nurse.email }}</h3><p class="muted small">{{ nurse.email }}{% if nurse.registration_number %} · NMCN {{ nurse.registration_number }}{% endif %}</p>
+{% if not nurse.is_active %}<span class="status status-revoked">Deactivated</span>{% elif nurse.nurse_verification_expired %}<span class="status status-declined">Registration verification expired</span>{% elif nurse.nurse_verified %}<span class="status status-active">Verified{% if nurse.nurse_verification_expires_at %} · expires {{ nurse.nurse_verification_expires_at|date:'j M Y' }}{% endif %}</span>{% else %}<span class="status status-pending">Awaiting owner verification</span>{% endif %}
+</div><div class="row-actions">{% if nurse.is_active %}<form action="{% url 'accounts:nurse-action' nurse.id 'deactivate' %}" method="post">{% csrf_token %}<button class="button button-quiet button-small" type="submit">Deactivate</button></form>{% else %}<form action="{% url 'accounts:nurse-action' nurse.id 'reactivate' %}" method="post">{% csrf_token %}<button class="button button-primary button-small" type="submit">Reactivate</button></form>{% endif %}</div></article>{% empty %}<div class="empty-state empty-small"><h3>No nurse accounts yet</h3><p>Ask your nurses to create an account, choose the Nurse role, select {{ user.hospital.name }}, and enter their NMCN registration number. The service owner verifies registration before they can access cases.</p></div>{% endfor %}</div>
+</section>
+{% endblock %}
