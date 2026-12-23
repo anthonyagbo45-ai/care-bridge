@@ -46,17 +46,20 @@ class RegistrationForm(forms.Form):
         help_text="Tap the one that describes you.",
         initial=User.Role.STAFF,
     )
-    hospital_name = forms.CharField(
-        max_length=160,
-        required=False,
-        help_text="Enter your hospital name. The service owner must approve it.",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. General Hospital, Kano"}),
-    )
     hospital = forms.ModelChoiceField(
         queryset=Hospital.objects.none(),
         required=False,
         label="Your hospital or facility",
-        help_text="Choose the approved hospital or facility you work at.",
+        help_text="Choose your hospital from the list the admin has approved.",
+    )
+    hospital_name = forms.CharField(
+        max_length=160,
+        required=False,
+        label="Not in the list? Type your hospital name",
+        help_text=(
+            "Only if your hospital is not in the list above. The admin will check and approve it."
+        ),
+        widget=forms.TextInput(attrs={"placeholder": "e.g. General Hospital, Kano"}),
     )
     registration_number = forms.CharField(
         max_length=100,
@@ -92,15 +95,14 @@ class RegistrationForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Bedside care workers join an approved facility; they never create one.
+        # The admin puts approved hospitals in this list for everyone to choose.
         self.fields["hospital"].queryset = Hospital.objects.filter(is_approved=True).order_by(
             "name"
         )
         if not self.fields["hospital"].queryset.exists():
             self.fields["hospital"].help_text = (
-                "No approved hospital or facility yet. A hospital team member must "
-                "register first and the service owner must approve the hospital; "
-                "then nurses, CHOs and CHEWs can choose it here."
+                "No hospital in the list yet. Type your hospital name below "
+                "and the admin will check and approve it."
             )
 
     def clean_email(self):
@@ -109,8 +111,18 @@ class RegistrationForm(forms.Form):
     def clean(self):
         data = super().clean()
         role = data.get("role")
-        if role == User.Role.STAFF and not data.get("hospital_name"):
-            self.add_error("hospital_name", "Enter your hospital name.")
+        typed = (data.get("hospital_name") or "").strip()
+        data["hospital_name"] = typed
+        if data.get("hospital") and typed:
+            self.add_error(
+                "hospital_name",
+                "Choose your hospital from the list, or type it below — not both.",
+            )
+        elif role != User.Role.DOCTOR and not data.get("hospital") and not typed:
+            self.add_error(
+                "hospital",
+                "Choose your hospital from the list, or type its name below.",
+            )
         if role == User.Role.DOCTOR:
             if not data.get("registration_number"):
                 self.add_error("registration_number", "Enter your medical registration number.")
@@ -122,8 +134,6 @@ class RegistrationForm(forms.Form):
             ):
                 self.add_error("specialty_detail", "Describe your field or specialty.")
         if role in User.BEDSIDE_ROLES:
-            if not data.get("hospital"):
-                self.add_error("hospital", "Choose the approved hospital or facility you work at.")
             if not data.get("registration_number"):
                 body = "NMCN" if role == User.Role.NURSE else "CHPRBN"
                 self.add_error("registration_number", f"Enter your {body} registration number.")
@@ -144,11 +154,19 @@ class RegistrationForm(forms.Form):
     @transaction.atomic
     def save(self):
         data = self.cleaned_data
-        hospital = None
-        if data["role"] == User.Role.STAFF:
-            hospital = Hospital.objects.create(name=data["hospital_name"])
-        elif data["role"] in User.BEDSIDE_ROLES:
-            hospital = data["hospital"]
+        hospital = data.get("hospital")
+        typed = (data.get("hospital_name") or "").strip()
+        if typed and not hospital:
+            # Reuse an existing hospital with this name (approved or waiting
+            # for the admin) instead of creating a duplicate. A new typed
+            # hospital stays unapproved until the admin approves it.
+            hospital = Hospital.objects.filter(name__iexact=typed).first()
+            if hospital is None:
+                hospital = Hospital.objects.create(name=typed)
+        if data["role"] == User.Role.DOCTOR:
+            # Doctors are invited by hospitals; they never belong to one.
+            # A typed name above is recorded for the admin to approve.
+            hospital = None
         is_doctor = data["role"] == User.Role.DOCTOR
         return User.objects.create_user(
             email=data["email"],

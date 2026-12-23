@@ -8,15 +8,16 @@
     var checked = document.querySelector('input[name="role"]:checked');
     return checked ? checked.value : "STAFF";
   }
-  var bedside = ["CHO", "CHEW", "NURSE"];
   function toggle(name, show) {
     var wrap = document.querySelector('[data-field="' + name + '"]');
     if (wrap) wrap.hidden = !show;
   }
   function update() {
     var value = roleValue();
-    toggle("hospital_name", value === "STAFF");
-    toggle("hospital", bedside.indexOf(value) !== -1);
+    // One hospital section for every role: choose from the admin's list,
+    // or type the name if it is not there yet.
+    toggle("hospital", true);
+    toggle("hospital_name", true);
     toggle("registration_number", value !== "STAFF");
     var regHelp = document.querySelector('[data-help-for="registration_number"]');
     if (regHelp) {

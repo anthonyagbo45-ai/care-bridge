@@ -93,11 +93,12 @@ PowerShell window, `cd care-bridge`, activate the venv the same way, and run
 
 1. **Owner** — created with `python manage.py create_owner` above. Sign in,
    turn on MFA under **Security**, and open **/owner/** for approvals.
-2. **Hospital** — a hospital team member chooses **Create an account**,
-   registers the hospital, and confirms their email (with local settings the
-   confirmation link prints in the server terminal; production sends it by
-   SMTP). The owner approves the hospital in the owner console after
-   independent checks.
+2. **Hospitals** — the admin adds hospitals in the owner console
+   (**/owner/** → Hospitals → Add, tick **Is approved**). Approved hospitals
+   appear in the registration list for every user to choose. Anyone whose
+   hospital is not in the list can type its name at registration instead;
+   it stays unapproved until the admin checks and approves it, and its
+   users cannot access cases before then.
 3. **Doctor** — each doctor registers with their registration number and
    chooses their field/specialty
    and confirms their email. The owner verifies the registration against the
@@ -106,8 +107,9 @@ PowerShell window, `cd care-bridge`, activate the venv the same way, and run
 4. **Nurses, CHOs and CHEWs** — each bedside care worker chooses
    **Create an account**, selects their role (**Nurse**,
    **Community Health Officer (CHO)** or
-   **Community Health Extension Worker (CHEW)**), picks their approved
-   hospital or facility, and enters their registration number (NMCN for
+   **Community Health Extension Worker (CHEW)**), chooses their hospital
+   from the admin's list (or types its name if it is not listed yet), and
+   enters their registration number (NMCN for
    nurses, CHPRBN for CHOs/CHEWs). The owner verifies the registration in
    the owner console and records the verification reference and expiry,
    mirroring doctor licence verification. Hospital staff see their care
@@ -317,8 +319,9 @@ once an owner exists):
 python manage.py create_owner
 ```
 
-Open **http://127.0.0.1:8000/owner/**. Approve the hospital after independent
-checks and verify the doctor's registration using the authorized source and a
+Open **http://127.0.0.1:8000/owner/**. Add hospitals there (approved ones
+appear in the registration list), approve hospitals users typed at
+registration after independent checks, and verify the doctor's registration using the authorized source and a
 recorded verification reference. Registration does not self-approve a doctor or
 hospital. The owner can create named colleagues under the same approved hospital.
 Patient cases and consultation bodies are not registered in this approval admin.
