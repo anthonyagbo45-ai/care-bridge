@@ -1,0 +1,50 @@
+"""Easy-to-use pass: rendered guidance, placeholders and plain language."""
+
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import Hospital, User
+
+
+class EasyToUseTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.hospital = Hospital.objects.create(name="Fictional UX Hospital", is_approved=True)
+        cls.staff = User.objects.create_user(
+            email="ux-staff@example.test",
+            password="Ux-pass-12345!",
+            first_name="UX Team",
+            role=User.Role.STAFF,
+            hospital=cls.hospital,
+            email_verified_at=timezone.now(),
+        )
+
+    def test_register_page_has_examples_and_autocomplete(self):
+        response = self.client.get(reverse("accounts:register"))
+        self.assertContains(response, 'autocomplete="name"')
+        self.assertContains(response, 'autocomplete="email"')
+        self.assertContains(response, 'autocomplete="new-password"')
+        self.assertContains(response, "e.g. Amina Bello")
+        self.assertContains(response, "Use an email you can open now")
+
+    def test_login_page_has_autocomplete(self):
+        response = self.client.get(reverse("login"))
+        self.assertContains(response, 'autocomplete="email"')
+        self.assertContains(response, 'autocomplete="current-password"')
+
+    def test_new_case_guides_and_uses_numeric_keypads(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("care:case-create"))
+        self.assertContains(response, "Fields marked (optional) can be left blank")
+        self.assertContains(response, "History (optional)")
+        self.assertContains(response, 'inputmode="numeric"')
+        self.assertContains(response, 'inputmode="decimal"')
+        self.assertContains(response, "What happens next:")
+        # No linked doctor in this fixture: guidance instead of a dead end.
+        self.assertContains(response, "No doctor is available to send to yet")
+
+    def test_security_page_uses_plain_language(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("accounts:security"))
+        self.assertContains(response, "Extra security code (MFA)")

@@ -118,13 +118,45 @@ class CaseForm(forms.ModelForm):
         model = Case
         fields = ("doctor", "bedside_nurse") + CASE_FIELDS
         widgets = {
-            "presenting_complaint": forms.Textarea(attrs={"rows": 4}),
-            "history": forms.Textarea(attrs={"rows": 3}),
-            "allergies": forms.Textarea(attrs={"rows": 2}),
-            "medications": forms.Textarea(attrs={"rows": 2}),
+            "patient_name": forms.TextInput(attrs={"placeholder": "e.g. Amina Bello"}),
+            "age_years": forms.NumberInput(
+                attrs={"inputmode": "numeric", "placeholder": "e.g. 34"}
+            ),
+            "patient_reference": forms.TextInput(attrs={"placeholder": "e.g. Ward 4, Bed 12"}),
+            "presenting_complaint": forms.Textarea(
+                attrs={
+                    "rows": 4,
+                    "placeholder": (
+                        "e.g. Fever for 3 days, now vomiting. "
+                        "Please advise on treatment."
+                    ),
+                }
+            ),
+            "history": forms.Textarea(
+                attrs={"rows": 3, "placeholder": "What happened, and what has been done so far?"}
+            ),
+            "allergies": forms.Textarea(
+                attrs={"rows": 2, "placeholder": "e.g. Penicillin — or write None known"}
+            ),
+            "medications": forms.Textarea(
+                attrs={"rows": 2, "placeholder": "e.g. Paracetamol 1g three times daily"}
+            ),
+            "systolic_bp": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "120"}),
+            "diastolic_bp": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "80"}),
+            "pulse_bpm": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "72"}),
+            "respiratory_rate": forms.NumberInput(
+                attrs={"inputmode": "numeric", "placeholder": "16"}
+            ),
+            "temperature_c": forms.NumberInput(
+                attrs={"inputmode": "decimal", "placeholder": "37.0"}
+            ),
+            "spo2_percent": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "98"}),
         }
         labels = {
             "age_years": "Age in years",
+            "history": "History (optional)",
+            "allergies": "Allergies (optional)",
+            "medications": "Current medications (optional)",
             "patient_reference": "Hospital case reference (optional)",
             "systolic_bp": "Systolic blood pressure (mmHg)",
             "diastolic_bp": "Diastolic blood pressure (mmHg)",
@@ -198,7 +230,10 @@ class ResponseForm(forms.ModelForm):
 
 
 class ReportUploadForm(forms.Form):
-    report = forms.FileField(label="PDF, JPEG or PNG report (up to 5 MiB)")
+    report = forms.FileField(
+        label="Report file (PDF, JPEG or PNG, up to 5 MB)",
+        help_text="A photo or scan of the lab result, X-ray report or chart.",
+    )
 
 
 class CorrectionForm(forms.Form):
@@ -263,7 +298,9 @@ class MessageForm(forms.Form):
     body = forms.CharField(
         max_length=2000,
         label="Message",
-        widget=forms.Textarea(attrs={"rows": 3}),
+        widget=forms.Textarea(
+            attrs={"rows": 3, "placeholder": "Write your update or question for the other side…"}
+        ),
         help_text=(
             "Part of the clinical record: messages cannot be edited or deleted. "
             "For emergencies follow onsite procedures — do not wait for a reply."
