@@ -28,35 +28,31 @@ class RegistrationForm(forms.Form):
     hospital_name = forms.CharField(
         max_length=160,
         required=False,
-        help_text="Hospital team members: enter your hospital name. Owner approval is required.",
+        help_text="Enter your hospital name. The service owner must approve it.",
     )
     hospital = forms.ModelChoiceField(
         queryset=Hospital.objects.none(),
         required=False,
         label="Your hospital or facility",
-        help_text="Nurses, CHOs and CHEWs: choose the approved hospital or facility you work at.",
+        help_text="Choose the approved hospital or facility you work at.",
     )
     registration_number = forms.CharField(
         max_length=100,
         required=False,
         label="Professional registration number",
-        help_text=(
-            "Doctors: your medical registration number. "
-            "Nurses: your NMCN registration number. "
-            "CHOs and CHEWs: your CHPRBN registration number. The owner verifies it."
-        ),
+        help_text="The owner verifies it before you can access cases.",
     )
     specialty = forms.ChoiceField(
         choices=[("", "Choose your field / specialty")] + list(User.Specialty.choices),
         required=False,
-        label="Field / specialty (doctors)",
-        help_text="Doctors: choose the field or specialty you practise in.",
+        label="Field / specialty",
+        help_text="Choose the field or specialty you practise in.",
     )
     specialty_detail = forms.CharField(
         max_length=120,
         required=False,
         label="Your specialty (if Other)",
-        help_text="Doctors who chose Other: describe your field or specialty.",
+        help_text="Describe your field or specialty.",
     )
     password1 = forms.CharField(
         label="Password",
@@ -72,6 +68,12 @@ class RegistrationForm(forms.Form):
         self.fields["hospital"].queryset = Hospital.objects.filter(is_approved=True).order_by(
             "name"
         )
+        if not self.fields["hospital"].queryset.exists():
+            self.fields["hospital"].help_text = (
+                "No approved hospital or facility yet. A hospital team member must "
+                "register first and the service owner must approve the hospital; "
+                "then nurses, CHOs and CHEWs can choose it here."
+            )
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()

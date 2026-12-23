@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load static %}
 {% block title %}Create an account{% endblock %}
 {% block content %}
 <div class="narrow-page">
@@ -6,10 +6,11 @@
   <div class="page-heading"><span class="eyebrow">GET STARTED</span><h1>Create your account</h1><p>A named account for doctors, nurses, community health workers (CHOs and CHEWs) and hospital teams bringing care closer to their patients.</p></div>
   <div class="card form-card"><form method="post" class="stack-form">{% csrf_token %}
     {% if form.errors %}<div class="notice notice-error" role="alert"><strong>Check the details below.</strong>{{ form.non_field_errors }}</div>{% endif %}
-    {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.name == 'hospital_name' %}<p class="help-text">Hospital team members only: enter your hospital's name. Nurses, CHOs and CHEWs choose their hospital or facility below; doctors leave this blank.</p>{% elif field.name == 'hospital' %}<p class="help-text">Nurses, CHOs and CHEWs only: choose the approved hospital or facility you work at.</p>{% elif field.name == 'registration_number' %}<p class="help-text">Doctors: medical registration number. Nurses: NMCN number. CHOs and CHEWs: CHPRBN number. Hospital staff leave this blank. Doctors also choose their specialty below.</p>{% endif %}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}{% if field.help_text %}<div class="help-text">{{ field.help_text|safe }}</div>{% endif %}</div>{% endfor %}
+    {% for field in form %}<div class="field" data-field="{{ field.name }}">{{ field.label_tag }}{{ field }}{% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}{% if field.help_text %}<div class="help-text" data-help-for="{{ field.name }}">{{ field.help_text|safe }}</div>{% endif %}</div>{% endfor %}
     <div class="notice notice-subtle">We'll ask you to verify your email. A trusted service owner must then approve your hospital or verify your professional registration before you can access cases.</div>
     <button class="button button-primary" type="submit">Create account <span aria-hidden="true">→</span></button>
   </form></div>
   <p class="center muted">Already have an account? <a href="{% url 'login' %}">Sign in</a></p>
 </div>
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/register.js' %}" defer></script>{% endblock %}

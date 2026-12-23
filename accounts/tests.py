@@ -82,6 +82,21 @@ class RegistrationTests(AccountFixture):
         data.update(extra)
         return data
 
+    def test_register_page_shows_one_hospital_question_per_role(self):
+        response = self.client.get(reverse("accounts:register"))
+        self.assertContains(response, 'data-field="hospital_name"')
+        self.assertContains(response, 'data-field="hospital"')
+        self.assertContains(response, "js/register.js")
+        # Help text appears once, not duplicated by the template.
+        self.assertContains(response, "Enter your hospital name.", count=1)
+        self.assertNotContains(response, "Hospital team members only")
+        self.assertNotContains(response, "CHPRBN registration number. The owner")
+
+    def test_register_explains_when_no_approved_hospital_exists(self):
+        Hospital.objects.update(is_approved=False)
+        response = self.client.get(reverse("accounts:register"))
+        self.assertContains(response, "No approved hospital or facility yet")
+
     def test_register_cannot_self_approve_or_join_named_existing_hospital(self):
         response = self.client.post(
             reverse("accounts:register"),
