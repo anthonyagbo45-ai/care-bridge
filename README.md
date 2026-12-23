@@ -120,6 +120,26 @@ PowerShell window, `cd care-bridge`, activate the venv the same way, and run
    sent. Use separate browser profiles to work as hospital, nurse, CHO,
    CHEW and doctor on one machine.
 
+### Testing with imaginary doctors (pre-production only)
+
+While testing locally, you do not need real doctors to try assigning
+cases. After the admin has added and approved at least one hospital,
+run:
+
+```powershell
+python manage.py create_test_doctors
+```
+
+This creates three clearly imaginary doctors (names marked "(Test)",
+emails like `test.doctor1.<hospital>@carebridge.test`) for **each
+approved hospital**, already verified and linked, so cases can be
+assigned to them immediately. It prints one shared password for the new
+accounts; use `--password <your-choice>` to pick it yourself. Running
+it again creates no duplicates. The command refuses to run with
+`DEBUG` off unless `--allow-production-test-data` is passed. These are
+fictional accounts for a test database only: **delete them before any
+real deployment goes live**, and never use them with real patients.
+
 ## Changing hospital
 
 A nurse, CHO, CHEW or hospital team member who moves workplace changes
