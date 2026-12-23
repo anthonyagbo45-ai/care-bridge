@@ -148,7 +148,7 @@
 .landing-section-tight{padding-top:0}
 
 /* Dark mode landing overrides (marquee and CTA are already deep green). */
-html[data-theme="dark"] .landing{background:linear-gradient(180deg,#0c1713 0,#0e1714 520px,#101d18 100%)}
+html[data-theme="dark"] .landing{background:#000}
 html[data-theme="dark"] .landing-hero{background:radial-gradient(720px 420px at 88% -8%,#1d3d31 0,transparent 62%),radial-gradient(560px 380px at -6% 22%,#2e2716 0,transparent 58%)}
 html[data-theme="dark"] .hero-eyebrow{background:#16241f;border-color:#2b3e36;color:#a9e3cf;box-shadow:none}
 html[data-theme="dark"] .hero-copy h1,html[data-theme="dark"] .landing-section h2{color:#eaf4ee}
