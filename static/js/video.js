@@ -34,6 +34,8 @@
   async function disconnect(text) {
     if (closing) return;
     closing = true;
+    // Live translation listens for this to stop capture immediately.
+    document.dispatchEvent(new CustomEvent("carebridge:video-disconnected"));
     const oldRoom = room;
     stopLocal();
     room = null;
@@ -96,6 +98,8 @@
       });
       connecting = false;
       controls(true);
+      // Hand the room to live translation (caption data channel + mic track).
+      document.dispatchEvent(new CustomEvent("carebridge:video-connected", {detail: {room}}));
       microphone.textContent = "Mute microphone";
       camera.textContent = "Turn camera off";
       message("Connected. Verify the other participant before discussing care.");

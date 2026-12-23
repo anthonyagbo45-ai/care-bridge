@@ -198,7 +198,7 @@ def upload_report(user_id, case_id, uploaded):
     try:
         with authorized_case(user_id, case_id) as (user, case, _link):
             if (
-                user.role not in ("STAFF", "NURSE")
+                user.role not in ("STAFF", "CHO", "CHEW", "NURSE")
                 or case.consent_withdrawn
                 or case.status not in (Case.Status.PENDING, Case.Status.IN_REVIEW)
             ):

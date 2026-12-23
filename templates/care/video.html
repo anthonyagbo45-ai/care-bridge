@@ -29,6 +29,38 @@
         <button class="button button-secondary" type="button" id="end-video">End session for both participants</button>
       </div>
       <p>You can finish the written consultation after ending the video session. Connection problems do not prevent a written response.</p>
+
+      <section id="translation-panel" class="translation-panel"
+               data-translate-url="{% url 'care:video-translate' case.id %}"
+               data-configured="{{ translation_configured|yesno:'true,false' }}"
+               aria-labelledby="translation-heading">
+        <h2 id="translation-heading">Live translation</h2>
+        <p>When the patient speaks Hausa, Igbo, Yoruba, Nigerian Pidgin or another language, live translation turns their speech into English captions for the doctor — and can read the English aloud.</p>
+        <p class="notice notice-waiting"><strong>AI translation — verify critical details with the nurse or patient.</strong> Numbers, dosages and symptoms must always be confirmed by a person before acting on them.</p>
+        {% if translation_configured %}
+        <div class="translation-controls">
+          <div class="field">
+            <label for="translation-language">Patient is speaking</label>
+            <select id="translation-language">
+              {% for code, name in translation_languages.items %}<option value="{{ code }}"{% if code == 'ha' %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </div>
+          <button class="button button-primary" type="button" id="translation-toggle" disabled>Start live translation</button>
+          <label class="checkbox-field" for="translation-speak">
+            <input type="checkbox" id="translation-speak">
+            <span>Speak the English translation aloud</span>
+          </label>
+        </div>
+        <label class="checkbox-field" for="translation-consent">
+          <input type="checkbox" id="translation-consent">
+          <span>The patient has consented to live translation. Short audio clips are sent to the configured AI translation provider to produce captions; Care Bridge does not store the audio or the captions.</span>
+        </label>
+        <p id="translation-status" role="status" aria-live="polite">Join the video call, confirm patient consent, then start live translation at the bedside.</p>
+        <ol id="translation-captions" class="translation-captions" aria-live="polite" aria-label="Live translation captions"></ol>
+        {% else %}
+        <p role="status"><strong>Live translation is not configured.</strong> The deployment owner must set a speech-to-text provider and translation model (see the README) before captions can be used. The video call itself is unaffected.</p>
+        {% endif %}
+      </section>
     </div>
   {% else %}
     <p role="status"><strong>Video is not configured.</strong> Written consultation remains available. A deployment owner must configure a private LiveKit service and confirm its explicit room policy before video can be used.</p>
@@ -98,5 +130,6 @@
 {% if video_available %}
 <script src="{% static 'vendor/livekit/livekit-client.umd.js' %}" defer></script>
 <script src="{% static 'js/video.js' %}" defer></script>
+<script src="{% static 'js/translation.js' %}" defer></script>
 {% endif %}
 {% endblock %}

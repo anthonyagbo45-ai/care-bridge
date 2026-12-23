@@ -1,14 +1,18 @@
 # Care Bridge
 
 A separate, focused Django app that bridges the gap between an off-site
-doctor and the nurses and patient who need them. Each case is a standalone
+doctor and the nurses, community health workers and patient who need them. Each case is a standalone
 handover, with patient details, vitals and reports. The doctor accepts the
-case, provides a written consultation, messages the bedside nurse on the
+case, provides a written consultation, messages the bedside care worker on the
 case thread, and can use a private video call when appropriate. The
 hospital acknowledges the reply.
 
-The interface has three main screens: **Cases**, **New case** and **Consultation**.
-Named users sign in as hospital team members, nurses, or locum doctors. Hospitals link
+Each role lands on its own **Dashboard** after sign-in, alongside **Cases**,
+**New case** and **Consultation**. Named users sign in as hospital team
+members, nurses, community health officers (CHOs), community health
+extension workers (CHEWs), or doctors. Each doctor chooses their field or
+specialty at registration (editable under **Security**); hospitals can
+filter connected doctors by specialty when sending a case. Hospitals link
 only to their own engaged doctors; the doctor accepts the link before cases can
 be sent. The app does not assess urgency automatically. Emergency treatment and
 referral follow the hospital's onsite procedures, without waiting for remote care.
@@ -94,36 +98,44 @@ PowerShell window, `cd care-bridge`, activate the venv the same way, and run
    confirmation link prints in the server terminal; production sends it by
    SMTP). The owner approves the hospital in the owner console after
    independent checks.
-3. **Doctor** — each locum doctor registers with their registration number
+3. **Doctor** — each doctor registers with their registration number and
+   chooses their field/specialty
    and confirms their email. The owner verifies the registration against the
    authorized source, records a verification reference and licence expiry.
    Registration never self-approves.
-4. **Nurses** — each nurse chooses **Create an account**, selects the
-   **Nurse** role, picks their approved hospital, and enters their NMCN
-   registration number. The owner verifies the registration in the owner
-   console and records the verification reference and expiry, mirroring
-   doctor licence verification. Hospital staff see their nurses under
-   **Nurses** and can deactivate an account immediately when a nurse
-   leaves; deactivation ends case access at once.
+4. **Nurses, CHOs and CHEWs** — each bedside care worker chooses
+   **Create an account**, selects their role (**Nurse**,
+   **Community Health Officer (CHO)** or
+   **Community Health Extension Worker (CHEW)**), picks their approved
+   hospital or facility, and enters their registration number (NMCN for
+   nurses, CHPRBN for CHOs/CHEWs). The owner verifies the registration in
+   the owner console and records the verification reference and expiry,
+   mirroring doctor licence verification. Hospital staff see their care
+   team under **Care team** and can deactivate an account immediately when
+   someone leaves; deactivation ends case access at once.
 5. **Link** — the hospital invites the verified doctor by exact email from
    **Doctors**; the doctor accepts under **Hospitals**. Cases can then be
-   sent. Use separate browser profiles to work as hospital, nurse and
-   doctor on one machine.
+   sent. Use separate browser profiles to work as hospital, nurse, CHO,
+   CHEW and doctor on one machine.
 
 ## The main journey
 
-1. Sign in as a nurse (or hospital team member) and choose **New case**.
-   A nurse sees only cases they sent or are the named bedside nurse for;
-   hospital staff see the hospital's cases.
+1. Sign in as a nurse, CHO, CHEW (or hospital team member), land on your
+   role dashboard, and choose **New case**. A bedside care worker sees only
+   cases they sent or are the named bedside care worker for; hospital
+   staff see the hospital's cases. A CHO dashboard also shows the CHEW
+   roster and aggregate CHEW case counts for supervision — counts only,
+   never patient-case access.
 2. Enter the patient details and measured vitals, select the engaged
-   doctor (staff may also name the bedside nurse) and record the patient's
+   doctor — filterable by specialty (staff may also name the bedside care
+   worker) — and record the patient's
    or representative's actual sharing decision.
 3. Send the case. The hospital sees **Awaiting doctor acceptance**.
 4. Sign in as the doctor, open the assigned case and choose **Accept case**.
 5. Review the details and available reports. Write the assessment,
    recommendations and follow-up/escalation advice. Confirm the final response
    with the doctor's password.
-6. Throughout, the bedside nurse and doctor can message each other on the
+6. Throughout, the bedside care worker and doctor can message each other on the
    case thread — new observations, condition changes, questions. Messages
    are part of the clinical record and cannot be edited or deleted;
    notification emails carry no message content or patient details.
@@ -512,6 +524,66 @@ microphone, two-device connectivity and TURN/NAT behaviour still need
 testing on real devices; see `docs/VERIFICATION.md`. A written reply remains
 possible when no call was started; it must accurately document what was
 assessed and any limitations.
+
+### Live translation during video calls
+
+When the patient speaks Hausa, Igbo, Yoruba, Nigerian Pidgin or another
+language, the bedside nurse (or doctor) can start **live translation** on
+the video page after confirming the patient's consent. The browser sends
+short (~6-second) microphone clips to Care Bridge; the server transcribes
+them with the configured speech-to-text provider, translates the text to
+English, and returns captions that both participants see (relayed over the
+call's data channel). An optional toggle reads the English aloud using the
+browser's own voice. Captions arrive in short chunks, not word-by-word.
+
+**AI translation is an aid, not an interpreter.** Accuracy for Nigerian
+languages is imperfect — published word-error rates are roughly 19%
+(Hausa), 25% (Yoruba) and 29% (Igbo) on clean read speech with the best
+current provider, and real ward audio (noise, dialect, code-switching,
+illness) will be worse. Numbers, dosages and symptoms must always be
+verified with the nurse or patient before acting. The panel shows this
+warning permanently.
+
+Configure it in `.env` (all values server-side only; without them the
+panel reports "not configured" and video is unaffected):
+
+```text
+# Speech-to-text: choose ONE provider.
+TRANSLATION_STT_PROVIDER=elevenlabs
+ELEVENLABS_API_KEY=<your ElevenLabs key>
+#ELEVENLABS_STT_MODEL=scribe_v2
+# …or the Lagos-based Intron Sahara (supports Pidgin + code-switching;
+# API key is arranged by contacting Intron; language must be selected,
+# auto-detect is not available with this provider):
+#TRANSLATION_STT_PROVIDER=intron
+#INTRON_API_KEY=<your Intron key>
+
+# Translation step: any OpenAI-compatible chat endpoint.
+TRANSLATION_MT_BASE_URL=https://api.openai.com/v1
+TRANSLATION_MT_API_KEY=<your key>
+TRANSLATION_MT_MODEL=<a small, fast chat model>
+```
+
+Notes for the owner:
+
+- **Cost**: you pay the providers per use — speech-to-text is typically
+  billed per minute of audio and translation per chunk of text. A
+  10-minute translated call is roughly 10 minutes of transcription plus
+  ~100 small translation requests. Check current provider pricing before
+  enabling; Intron pricing is arranged directly with them.
+- **Language support varies**: Nigerian Pidgin works with Intron; with
+  ElevenLabs it may be rejected, in which case captions show a clean error
+  and the call continues. Auto-detect needs ElevenLabs.
+- **Privacy / NDPA**: audio clips and transcripts go to the configured AI
+  providers, which makes them data processors for sensitive health data —
+  contracts, retention terms and cross-border transfer need review before
+  real patient use (see `docs/CLINICAL_SAFETY.md`). Care Bridge itself
+  stores neither the audio nor the captions; the audit trail records only
+  that translation was used, by whom, and in which language.
+- **Verify provider APIs**: the Intron request/response shape should be
+  confirmed against Intron's current documentation when the key is issued;
+  ElevenLabs Scribe language codes (`ha`/`ig`/`yo`) should be re-checked
+  against their docs at setup.
 
 ## Development checks
 

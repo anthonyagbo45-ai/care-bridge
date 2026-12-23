@@ -28,9 +28,10 @@ from .forms import (
     PasswordResetConfirmForm,
     PasswordResetRequestForm,
     RegistrationForm,
+    SpecialtyForm,
 )
 from .models import DoctorAvailability, LocumLink, OnCallWindow, User
-from .services import change_link, eligible, invite_doctor, set_nurse_active
+from .services import change_link, eligible, invite_doctor, set_care_worker_active
 from .throttles import account_throttle
 from .tokens import (
     activation_token,
@@ -57,7 +58,7 @@ def _send_activation(request, user):
             "Confirm your Care Bridge email address",
             "Confirm this email address to continue registration:\n\n"
             f"{url}\n\nThis link expires in 24 hours. Open the page and confirm the request. "
-            "Hospital, nurse and doctor approval are separate owner checks. "
+            "Hospital, care worker and doctor approval are separate owner checks. "
             "If you did not register, you can ignore this message.",
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
@@ -133,7 +134,7 @@ def private_page(view):
 @require_http_methods(["GET", "POST"])
 def register(request):
     if request.user.is_authenticated:
-        return redirect("accounts:links")
+        return redirect("care:dashboard")
     if request.method == "POST":
         limited = account_throttle(request, "register", request.POST.get("email", ""))
         if limited is not None:
@@ -227,28 +228,32 @@ def _links_context(request, form=None):
         raise PermissionDenied
     allowed = eligible(user)
     is_staff = user.role == User.Role.STAFF
-    is_nurse = user.role == User.Role.NURSE
+    is_bedside = user.role in User.BEDSIDE_ROLES
+    is_nurse = is_bedside
     is_doctor = user.role == User.Role.DOCTOR
-    if is_nurse:
+    if is_bedside:
         links = (
             LocumLink.objects.filter(hospital_id=user.hospital_id)
             if user.hospital_id
             else LocumLink.objects.none()
         )
+        role_name = user.get_role_display()
         if allowed:
-            status = "Your nurse registration is verified."
-            if user.nurse_verification_expires_at:
-                expires = user.nurse_verification_expires_at
-                status += f" Registration verification expires {expires:%d %b %Y}."
-        elif user.nurse_verification_expired:
+            status = f"Your {role_name} registration is verified."
+            if user.registration_expires_at:
+                status += (
+                    f" Registration verification expires {user.registration_expires_at:%d %b %Y}."
+                )
+        elif user.registration_expired:
             status = (
-                "Your NMCN registration verification has expired. Patient cases are paused "
-                "until the service owner re-verifies your registration."
+                f"Your {user.registration_body} registration verification has expired. "
+                "Patient cases are paused until the service owner re-verifies "
+                "your registration."
             )
         elif not user.hospital or not user.hospital.is_approved:
-            status = "Your hospital is awaiting owner approval."
+            status = "Your hospital or facility is awaiting owner approval."
         else:
-            status = "Your nurse registration verification is awaiting owner review."
+            status = f"Your {role_name} registration verification is awaiting owner review."
     elif is_staff:
         links = (
             LocumLink.objects.filter(hospital_id=user.hospital_id)
@@ -275,6 +280,11 @@ def _links_context(request, form=None):
             status = "Your doctor verification is awaiting owner review."
     else:
         raise PermissionDenied
+    specialty = request.GET.get("specialty", "")
+    if specialty not in User.Specialty.values:
+        specialty = ""
+    if specialty and not is_doctor:
+        links = links.filter(doctor__specialty=specialty)
     links = links.select_related("hospital", "doctor")
     page = Paginator(links, 20).get_page(request.GET.get("page"))
     if is_staff:
@@ -291,6 +301,9 @@ def _links_context(request, form=None):
         "form": form or InviteDoctorForm(),
         "is_staff_user": is_staff,
         "is_nurse": is_nurse,
+        "is_bedside": is_bedside,
+        "specialty_choices": User.Specialty.choices,
+        "selected_specialty": specialty,
         "is_doctor": is_doctor,
         "eligible": allowed,
         "eligibility_message": status,
@@ -574,36 +587,68 @@ def on_call_window_delete(request, window_id):
     return redirect("accounts:availability")
 
 
-def _nurses_context(request):
+def _care_team_context(request):
     user = User.objects.filter(pk=request.user.pk).first()
     if not user or user.role != User.Role.STAFF or not eligible(user):
         raise PermissionDenied
-    nurses = User.objects.filter(role=User.Role.NURSE, hospital_id=user.hospital_id).order_by(
-        "first_name", "email"
-    )
-    page = Paginator(nurses, 20).get_page(request.GET.get("page"))
-    return {"user": user, "nurses": page.object_list, "page_obj": page}
+    workers = User.objects.filter(
+        role__in=User.BEDSIDE_ROLES, hospital_id=user.hospital_id
+    ).order_by("role", "first_name", "email")
+    page = Paginator(workers, 30).get_page(request.GET.get("page"))
+    return {"user": user, "workers": page.object_list, "nurses": page.object_list, "page_obj": page}
 
 
 @private_page
 @login_required
 @require_http_methods(["GET"])
+def care_team(request):
+    return render(request, "accounts/care_team.html", _care_team_context(request))
+
+
 def nurses(request):
-    return render(request, "accounts/nurses.html", _nurses_context(request))
+    """Backward-compatible alias for the care-team page."""
+    return care_team(request)
 
 
 @private_page
 @login_required
 @sensitive_post_parameters()
 @require_POST
-def nurse_action(request, nurse_id, action):
+def care_worker_action(request, worker_id, action):
     if action not in {"deactivate", "reactivate"}:
         raise PermissionDenied
-    set_nurse_active(request.user.pk, nurse_id, active=action == "reactivate")
+    worker = set_care_worker_active(request.user.pk, worker_id, active=action == "reactivate")
     messages.success(
         request,
-        "Nurse account reactivated."
+        f"{worker.get_role_display()} account reactivated."
         if action == "reactivate"
-        else "Nurse account deactivated. Their access has ended immediately.",
+        else (
+            f"{worker.get_role_display()} account deactivated. Their access has ended immediately."
+        ),
     )
-    return redirect("accounts:nurses")
+    return redirect("accounts:care-team")
+
+
+def nurse_action(request, nurse_id, action):
+    return care_worker_action(request, nurse_id, action)
+
+
+@private_page
+@login_required
+@sensitive_post_parameters()
+@require_POST
+def specialty_update(request):
+    """A doctor sets/updates their own field or specialty."""
+    doctor = _doctor_or_denied(request)
+    form = SpecialtyForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Choose a valid field or specialty.")
+        return redirect("accounts:security")
+    with transaction.atomic():
+        locked = User.objects.select_for_update().get(pk=doctor.pk)
+        locked.specialty = form.cleaned_data["specialty"]
+        locked.specialty_detail = form.cleaned_data["specialty_detail"].strip()
+        locked.full_clean(exclude=["password"])
+        locked.save(update_fields=["specialty", "specialty_detail"])
+    messages.success(request, "Your specialty has been updated.")
+    return redirect("accounts:security")

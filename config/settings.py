@@ -97,7 +97,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "care:case-list"
+LOGIN_REDIRECT_URL = "care:dashboard"
 LOGOUT_REDIRECT_URL = "login"
 LANGUAGE_CODE = "en-gb"
 TIME_ZONE = "Africa/Lagos"
@@ -173,6 +173,19 @@ LIVEKIT_API_URL = os.environ.get("LIVEKIT_API_URL", "")
 LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
 LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
 LIVEKIT_EXPLICIT_ROOMS_CONFIRMED = flag("LIVEKIT_EXPLICIT_ROOMS_CONFIRMED")
+# Live speech translation during video calls (Hausa/Igbo/Yoruba/Pidgin to
+# English captions). Keys are server-side only. TRANSLATION_STT_PROVIDER is
+# "elevenlabs" (ELEVENLABS_API_KEY) or "intron" (INTRON_API_KEY); the
+# translation step uses any OpenAI-compatible chat endpoint. Without all of
+# these, translation reports "not configured" and video is unaffected.
+TRANSLATION_STT_PROVIDER = os.environ.get("TRANSLATION_STT_PROVIDER", "")
+ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "")
+ELEVENLABS_STT_MODEL = os.environ.get("ELEVENLABS_STT_MODEL", "scribe_v2")
+INTRON_API_KEY = os.environ.get("INTRON_API_KEY", "")
+TRANSLATION_MT_BASE_URL = os.environ.get("TRANSLATION_MT_BASE_URL", "https://api.openai.com/v1")
+TRANSLATION_MT_API_KEY = os.environ.get("TRANSLATION_MT_API_KEY", "")
+TRANSLATION_MT_MODEL = os.environ.get("TRANSLATION_MT_MODEL", "")
+TRANSLATION_TIMEOUT_SECONDS = os.environ.get("TRANSLATION_TIMEOUT_SECONDS", "25")
 ACTIVATION_MAX_AGE = 24 * 60 * 60
 # MFA: dedicated key (base64url-encoded 32 bytes) encrypting TOTP secrets at
 # rest. It is never derived from DJANGO_SECRET_KEY or REPORT_ROOT_KEY. With

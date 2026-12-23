@@ -8,7 +8,7 @@ from .models import DoctorAvailability, Hospital, MfaAuditEvent, OnCallWindow, U
 
 admin.site.site_header = "Care Bridge owner"
 admin.site.site_title = "Care Bridge"
-admin.site.index_title = "Hospital, nurse and doctor approvals"
+admin.site.index_title = "Hospital, care worker and doctor approvals"
 
 
 class OwnerOnlyAdmin:
@@ -54,14 +54,36 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
         "doctor_verification_expires_at",
         "nurse_verified",
         "nurse_verification_expires_at",
+        "chw_verified",
+        "chw_verification_expires_at",
+        "specialty",
         "mfa_status",
     )
     actions = ("reset_mfa",)
-    list_filter = ("role", "is_active", "doctor_verified", "nurse_verified")
+    list_filter = (
+        "role",
+        "is_active",
+        "doctor_verified",
+        "nurse_verified",
+        "chw_verified",
+        "specialty",
+    )
     search_fields = ("email", "first_name", "registration_number")
     fieldsets = (
         (None, {"fields": ("email", "password")}),
-        ("Named account", {"fields": ("first_name", "last_name", "role", "hospital")}),
+        (
+            "Named account",
+            {
+                "fields": (
+                    "first_name",
+                    "last_name",
+                    "role",
+                    "hospital",
+                    "specialty",
+                    "specialty_detail",
+                )
+            },
+        ),
         (
             "Owner verification",
             {
@@ -75,6 +97,9 @@ class UserAdmin(OwnerOnlyAdmin, BaseUserAdmin):
                     "nurse_verified",
                     "nurse_verified_at",
                     "nurse_verification_expires_at",
+                    "chw_verified",
+                    "chw_verified_at",
+                    "chw_verification_expires_at",
                 )
             },
         ),

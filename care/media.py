@@ -210,7 +210,9 @@ def issue_token(user_id, case_id):
                     room_record=False,
                     can_publish=True,
                     can_subscribe=True,
-                    can_publish_data=False,
+                    # Data channel carries live-translation captions between
+                    # the two participants only (room is capped at 2).
+                    can_publish_data=True,
                     can_publish_sources=["camera", "microphone"],
                     can_update_own_metadata=False,
                     ingress_admin=False,

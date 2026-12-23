@@ -49,13 +49,14 @@ medical and health guidelines.
 | 2.6 | Doctor availability honesty: Available/Busy/Off duty + on-call windows are self-reported; sending to an off-duty doctor requires a recorded acknowledgement; the app never hard-blocks or pretends availability guarantees a response. | ✅ (feature) / ⬜ (ward policy on relying on it) |
 | 2.7 | Patient identity verification at the bedside before the consultation (two identifiers, confirmed by the nurse with the doctor at the start of a video call). | ⬜ (procedure; no in-app identity check) / 🏥 |
 | 2.8 | Doctor identity verified before account approval; only hospital-linked, verified doctors can receive cases. | ✅ (approval + locum links) |
-| 2.9 | Nurse identity/role: dedicated nurse role with individual named accounts, NMCN registration verification with expiry (mirroring doctor licence checks), least-privilege case scoping (own + named bedside cases), hospital deactivation with immediate access loss, and an append-only nurse↔doctor case message thread. | ✅ (mechanism) / 🏥 (real NMCN verification process) |
+| 2.9 | Bedside care-worker identity/roles: dedicated Nurse, CHO and CHEW roles with individual named accounts, registration verification with expiry (NMCN for nurses, CHPRBN for CHO/CHEW, mirroring doctor licence checks), least-privilege case scoping (own + named bedside cases), hospital deactivation with immediate access loss, and an append-only care-worker↔doctor case message thread. CHO supervision is aggregate counts only and grants no patient-case access. The app does not expand anyone's legal scope of practice; each role works within its registered scope and facility procedures. | ✅ (mechanism) / 🏥 (real NMCN/CHPRBN verification process) |
 | 2.10 | Structured handover (e.g. SBAR: Situation, Background, Assessment, Recommendation) so critical information is not forgotten. Current case form captures complaint/vitals/reports but is not SBAR-structured. | 🟡 / ⬜ |
 | 2.11 | Vital signs captured with the case and visible beside the video call. | ✅ |
 | 2.12 | Follow-up ownership: every consultation that needs follow-up has a named owner and due time. (Roadmap item: follow-up tasks/reminders — not yet built; manage by ward procedure until then.) | ⬜ |
 | 2.13 | Prescribing boundaries: the app has **no prescribing** function. Any medication advice in a written consultation follows hospital policy and the doctor's scope; controlled drugs are out of scope for this app. Confirm wording with clinical lead/legal. | ✅ (no feature) / 🏥 (policy) |
 | 2.14 | Consultation limitations documented: a written reply must state what was assessed and any limitations (e.g. no physical examination). | 🟡 (README guidance; enforce by training/template) |
 | 2.15 | Incident reporting: clinical incidents or near-misses involving the app are reported through the hospital's incident system, with a route to suspend use. | ⬜ / 🏥 |
+| 2.16 | AI live translation (Hausa/Igbo/Yoruba/Pidgin → English captions during video): assistive only, never a substitute for a qualified interpreter; permanent in-call warning to verify numbers/dosages/symptoms with nurse/patient; patient consent confirmed before starting; audio/captions not stored by Care Bridge; audit records use + language only. Published WER ~19–29% on clean read speech, worse on ward audio — clinical lead must approve languages/use cases and ward procedure for acting on captions. | 🟡 (mechanism + warning) / ⬜ (clinical approval) / 🏥 |
 
 ## 3. Consent and patient rights
 
@@ -70,7 +71,7 @@ informed consent (s.23), health records (s.25), confidentiality (s.26).
 | 3.4 | Consent withdrawal: hospital records method/party; doctor immediately loses access to the case, reports, video, and updates; hospital retains the record and audit trail. Retention/deletion consequences of withdrawal decided with legal (§4.6). | ✅ (mechanism) / 🏥 (policy) |
 | 3.5 | Minors: consent from a patient representative is required for under-18s. | ✅ |
 | 3.6 | Patients who lack capacity / representatives: who may consent, and how it is evidenced, per hospital policy and legal advice. | ⬜ / 🏥 |
-| 3.7 | Language and health-literacy: consent explanation available in the languages the hospital's patients use; interpreter procedure where needed. | ⬜ |
+| 3.7 | Language and health-literacy: consent explanation available in the languages the hospital's patients use; interpreter procedure where needed. AI live translation (§2.16) helps during the call but does not replace translated consent materials or a human interpreter procedure. | 🟡 (in-call captions) / ⬜ (consent materials + interpreter procedure) |
 | 3.8 | Patient rights to access their health records and request correction, with a named contact and procedure (National Health Act health-records/confidentiality provisions; NDPA data-subject rights, §4). In-app correction is append-only by the responding doctor (§5.5); patient-request handling is procedural. | 🟡 / 🏥 |
 | 3.9 | No recording of video consultations by default; any recording would need separate explicit consent and policy. Confirm current behaviour in deployment. | 🟡 (no recording feature) / 🏥 |
 
@@ -90,7 +91,7 @@ with a data-protection professional against the Act and NDPC guidance.
 | 4.6 | Retention and deletion policy: how long cases, reports, and audit records are kept, and how deletion/export requests are handled. **No retention period is asserted here** — set it with legal/clinical reviewers against applicable requirements. | ⬜ / 🏥 |
 | 4.7 | Breach response plan: detection, containment, and notification — including the NDPA 72-hour notification to the NDPC where applicable, and informing affected patients/hospitals as required. Confirm triggers and clock with reviewer. | ⬜ / 🏥 |
 | 4.8 | Data Protection Officer appointment and NDPC registration as a controller/processor of major importance: determine applicability and complete if required. | ⬜ / 🏥 |
-| 4.9 | Processor contracts with every service that touches patient data (hosting, email/SMTP, video/LiveKit, scanning), with confidentiality and security terms. | ⬜ / 🏥 |
+| 4.9 | Processor contracts with every service that touches patient data (hosting, email/SMTP, video/LiveKit, scanning, and — if live translation is enabled — the speech-to-text and translation AI providers, which receive patient voice audio and transcripts: retention, training-use, sub-processors and cross-border transfer must be explicit), with confidentiality and security terms. | ⬜ / 🏥 |
 | 4.10 | Hosting location and any cross-border transfer of health data assessed and documented. | ⬜ / 🏥 |
 | 4.11 | Data-protection impact assessment (DPIA) or equivalent risk assessment completed before go-live, given sensitive health data at scale. Confirm requirement with reviewer. | ⬜ / 🏥 |
 
@@ -100,7 +101,7 @@ with a data-protection professional against the Act and NDPC guidance.
 |---|------|--------|
 | 5.1 | Doctors: MDCN registration and a current practising licence verified before approval; licence verification expiry recorded, and expired doctors cannot be invited, accept, or respond. Existing verified doctors need real expiry dates entered. | ✅ (mechanism) / ⬜ (real dates) / 🏥 (verification process) |
 | 5.2 | Doctors practise within the MDCN Code of Medical Ethics and their scope of competence; engagement terms state this, plus response expectations and documentation duties. | ⬜ / 🏥 |
-| 5.3 | Nurses: NMCN registration verified before a nurse account can access cases; verification expiry recorded and expired nurses cannot send cases or messages; hospital staff can deactivate a nurse immediately. Real registration checks against the authorised source remain an owner process. | ✅ (mechanism) / ⬜ (real dates) / 🏥 (verification process) |
+| 5.3 | Nurses, CHOs and CHEWs: NMCN (nurses) / CHPRBN (CHO/CHEW) registration verified before the account can access cases; verification expiry recorded and expired care workers cannot send cases or messages; hospital staff can deactivate a care worker immediately. Doctors record their field/specialty (shown to hospitals; not itself a credential check — specialty claims should be verified with licence checks). Real registration checks against the authorised source remain an owner process. | ✅ (mechanism) / ⬜ (real dates) / 🏥 (verification process) |
 | 5.4 | Facility registration/licensing current for each hospital using the app (state requirements; HEFAMAA where applicable, e.g. Lagos). Confirm per facility. | 🏥 |
 | 5.5 | Audit trail: case events, urgency changes, reassignments, consent withdrawal, and owner actions are recorded; clinical corrections are append-only and require hospital re-acknowledgement — originals are never silently edited. | ✅ |
 | 5.6 | Acknowledgement loop: hospital acknowledges the doctor's response (and any correction), closing the communication loop. | ✅ |
@@ -156,7 +157,7 @@ advice, and the sign-off table below is complete.**
 
 ## 8. Open decisions for the owner
 
-1. Nurse role built (§2.9, §5.3): confirm the real NMCN verification process and enter real expiry dates for verified nurses.
+1. Nurse/CHO/CHEW roles built (§2.9, §5.3): confirm the real NMCN and CHPRBN verification processes and enter real expiry dates for verified care workers; confirm how doctor specialty claims are checked during licence verification.
 2. SBAR-structured handover form (§2.10) and follow-up tasks/reminders (§2.12) — roadmap order.
 3. Clinical tuning of urgency response targets with a clinician (§2.3).
 4. Mandatory MFA rollout and shared-ward-device policy (§6.1).

@@ -20,10 +20,11 @@ def _eligible_current(user, hospital=None):
             hospital = Hospital.objects.filter(pk=user.hospital_id).first()
         if not hospital or not hospital.is_approved:
             return False
-        # Nurses additionally need current NMCN registration verification,
-        # mirroring the doctor licence gate.
-        if user.role == User.Role.NURSE:
-            return user.nurse_verification_current()
+        # Bedside care workers additionally need current registration
+        # verification (NMCN for nurses, CHPRBN for CHO/CHEW), mirroring
+        # the doctor licence gate.
+        if user.role in User.BEDSIDE_ROLES:
+            return user.registration_current()
         return True
     return False
 
@@ -126,25 +127,31 @@ def change_link(user_id, link_id, action):
         return link
 
 
-def set_nurse_active(user_id, nurse_id, active):
-    """Hospital staff deactivate/reactivate one of their own nurses.
+def set_care_worker_active(user_id, worker_id, active):
+    """Hospital staff deactivate/reactivate one of their own care workers.
 
+    Covers nurses, CHOs and CHEWs at the staff member's hospital.
     Deactivation is immediate: ``is_active=False`` fails every eligibility
     and case-authorization check, and existing sessions stop being
     accepted by Django authentication. The owner can do the same (and
-    more) in the owner console. Nurses cannot deactivate each other.
+    more) in the owner console. Care workers cannot deactivate each other.
     """
     with locked_actor_scope(user_id) as (actor, hospital):
         if actor.role != User.Role.STAFF:
             raise PermissionDenied
-        nurse = (
+        worker = (
             User.objects.select_for_update()
-            .filter(pk=nurse_id, role=User.Role.NURSE, hospital=hospital)
+            .filter(pk=worker_id, role__in=User.BEDSIDE_ROLES, hospital=hospital)
             .first()
         )
-        if not nurse:
+        if not worker:
             raise PermissionDenied
-        if nurse.is_active != active:
-            nurse.is_active = active
-            nurse.save(update_fields=["is_active"])
-        return nurse
+        if worker.is_active != active:
+            worker.is_active = active
+            worker.save(update_fields=["is_active"])
+        return worker
+
+
+def set_nurse_active(user_id, nurse_id, active):
+    """Backward-compatible alias; nurses are one bedside care-worker role."""
+    return set_care_worker_active(user_id, nurse_id, active)

@@ -10,7 +10,7 @@
       <div class="hero-copy">
         <span class="hero-eyebrow">BRIDGING THE GAP IN HEALTHCARE</span>
         <h1>Healthcare within reach,<br><span class="accent">wherever the patient is.</span></h1>
-        <p class="hero-lede">Care Bridge connects doctors and nurses to the patients who need them — even when the doctor isn't on site. The nurse at the bedside shares the case, the doctor responds by message or video, and care reaches the patient faster.</p>
+        <p class="hero-lede">Care Bridge connects doctors, nurses and community health workers to the patients who need them — even when the doctor isn't on site. The nurse, CHO or CHEW at the bedside shares the case, the doctor responds by message or video, and care reaches the patient faster.</p>
         <ul class="hero-chips">
           <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 3 4.5 13.5H11L9.5 21 19 10h-6.5L13 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Urgency escalation</li>
           <li><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="m15 10 6-3v10l-6-3" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Video with reports at the side</li>
@@ -22,7 +22,7 @@
       <section class="hero-signin signin-card" aria-labelledby="login-heading">
         <span class="eyebrow">WELCOME BACK</span>
         <h2 id="login-heading">Sign in to Care Bridge</h2>
-        <p class="muted">Use your own doctor, nurse or hospital account.</p>
+        <p class="muted">Use your own doctor, nurse, CHO, CHEW or hospital account.</p>
         {% if mfa_expired %}<div class="notice notice-waiting" role="alert">Your authentication code step expired. Sign in again to get a fresh code prompt.</div>{% endif %}
         <form method="post" class="stack-form">{% csrf_token %}
           {% if form.non_field_errors %}<div class="notice notice-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
@@ -43,7 +43,7 @@
 
       <div class="hero-media">
         <img src="{% static 'img/landing/doctors-hero.svg' %}" width="1600" height="761" alt="Two African doctors in scrubs walking and talking together in a modern hospital corridor" fetchpriority="high">
-        <div class="float-card float-card-a" aria-hidden="true"><span class="float-dot dot-amber"></span><span><strong>Doctor responded</strong><small>Nurse notified at the bedside</small></span></div>
+        <div class="float-card float-card-a" aria-hidden="true"><span class="float-dot dot-amber"></span><span><strong>Doctor responded</strong><small>Care worker notified at the bedside</small></span></div>
         <div class="float-card float-card-b" aria-hidden="true"><span class="float-dot dot-green"></span><span><strong>Doctor on call</strong><small>Reachable from anywhere</small></span></div>
         <div class="float-card float-card-c" aria-hidden="true"><span class="float-dot dot-teal"></span><span><strong>Patient seen</strong><small>Consultation complete</small></span></div>
       </div>
@@ -66,10 +66,10 @@
       <div class="reveal reveal-delay-1">
         <span class="section-eyebrow">CARE WITHOUT DISTANCE</span>
         <h2>The doctor may be far.<br>The care shouldn't be.</h2>
-        <p class="section-lede">Distance, shifts and shortages shouldn't decide who gets seen. With the nurse at the patient's side and the doctor connected from anywhere, every patient can reach the care they need.</p>
+        <p class="section-lede">Distance, shifts and shortages shouldn't decide who gets seen. With the nurse or community health worker at the patient's side and the doctor connected from anywhere, every patient can reach the care they need.</p>
         <ul class="feature-list">
-          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="m15 10 6-3v10l-6-3" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span><strong>See the patient, wherever you are</strong><p>Private video with the nurse at the bedside and the patient's reports open beside the call.</p></span></li>
-          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3.5h8L19 8v12.5H6v-17Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12h6M9 15.5h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Message through the case</strong><p>Nurse and doctor talk directly on the patient's case — updates, questions and answers kept in one permanent record.</p></span></li>
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="m15 10 6-3v10l-6-3" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span><strong>See the patient, wherever you are</strong><p>Private video with the care worker at the bedside and the patient's reports open beside the call.</p></span></li>
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3.5h8L19 8v12.5H6v-17Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12h6M9 15.5h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Message through the case</strong><p>Bedside care worker and doctor talk directly on the patient's case — updates, questions and answers kept in one permanent record.</p></span></li>
           <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>No patient left waiting unseen</strong><p>Every case is tracked by urgency, with reminders and escalation until a doctor responds.</p></span></li>
         </ul>
       </div>
@@ -88,7 +88,7 @@
         <p class="section-lede">A patient shouldn't wait because the doctor is across town or off site. Care Bridge watches the clock and keeps everyone connected until care is delivered.</p>
         <ul class="feature-list">
           <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 3 4.5 13.5H11L9.5 21 19 10h-6.5L13 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span><strong>Routine, Urgent, Critical</strong><p>Each urgency carries accept and respond targets. Miss one and the doctor is reminded; miss double and the hospital is escalated to.</p></span></li>
-          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Know who's reachable</strong><p>Doctors share their availability and on-call windows, so nurses always know who can respond — and how fast.</p></span></li>
+          <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Know who's reachable</strong><p>Doctors share their availability and on-call windows, so nurses and community health workers always know who can respond — and how fast.</p></span></li>
           <li><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.6-5.7L20 8.5M20 12a8 8 0 0 1-13.6 5.7L4 15.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 4v4.5h-4.5M4 20v-4.5h4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><strong>Hand over without losing the patient</strong><p>Move a case to another doctor in one step. The record stays complete and the patient never falls through the gap.</p></span></li>
         </ul>
       </div>
@@ -102,9 +102,9 @@
         <h2>From bedside to doctor,<br>in four simple steps.</h2>
       </div>
       <ol class="steps">
-        <li class="step reveal"><span class="step-num">STEP 01</span><h3>Nurse shares the case</h3><p>From the patient's bedside: details, vitals, reports and urgency — with consent recorded before anything is shared.</p></li>
+        <li class="step reveal"><span class="step-num">STEP 01</span><h3>Care worker shares the case</h3><p>From the patient's bedside: details, vitals, reports and urgency — with consent recorded before anything is shared.</p></li>
         <li class="step reveal reveal-delay-1"><span class="step-num">STEP 02</span><h3>Doctor responds</h3><p>Wherever they are, the doctor accepts and responds. Reminders and escalation make sure no case waits in silence.</p></li>
-        <li class="step reveal reveal-delay-2"><span class="step-num">STEP 03</span><h3>Care reaches the patient</h3><p>Messaging, a written consultation, or a private video call with nurse and patient together.</p></li>
+        <li class="step reveal reveal-delay-2"><span class="step-num">STEP 03</span><h3>Care reaches the patient</h3><p>Messaging, a written consultation, or a private video call with care worker and patient together.</p></li>
         <li class="step reveal reveal-delay-3"><span class="step-num">STEP 04</span><h3>Team confirms</h3><p>The bedside team confirms the plan. Every step stays on record, so care continues safely.</p></li>
       </ol>
     </div>
@@ -115,7 +115,7 @@
       <div class="reveal">
         <span class="section-eyebrow">PRIVACY &amp; SECURITY</span>
         <h2>Built for patient data,<br>not adapted to it.</h2>
-        <p class="section-lede">Making healthcare accessible must never mean making it unsafe. Every case stays between the patient's own care team — verified doctors and nurses, with consent at the centre.</p>
+        <p class="section-lede">Making healthcare accessible must never mean making it unsafe. Every case stays between the patient's own care team — verified doctors, nurses and community health workers, with consent at the centre.</p>
       </div>
       <div class="security-grid">
         <article class="security-card reveal"><span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" stroke="currentColor" stroke-width="1.8"/></svg></span><h3>Encrypted, scanned reports</h3><p>Reports are encrypted at rest and blocked until a malware scan passes. Consent withdrawal cuts doctor access immediately.</p></article>
@@ -128,7 +128,7 @@
   <div class="landing-inner">
     <section class="landing-cta reveal">
       <h2>Ready to bridge the gap?</h2>
-      <p>Sign in with your doctor, nurse or hospital account — and bring care closer to every patient.</p>
+      <p>Sign in with your doctor, nurse, CHO, CHEW or hospital account — and bring care closer to every patient.</p>
       <div class="cta-actions">
         <a class="button button-cream" href="#login-heading">Sign in <span aria-hidden="true">→</span></a>
         <a class="button button-outline-light" href="{% url 'accounts:register' %}">Create an account</a>

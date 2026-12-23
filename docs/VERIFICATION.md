@@ -390,3 +390,41 @@ consent withdrawal closing messaging, video-room access for the bedside
 nurse, and pending-MFA isolation for nurse accounts. Real NMCN register
 checks and real expiry dates remain an owner process (see
 `docs/CLINICAL_SAFETY.md` §5.3).
+
+## Live translation pass — 20 December 2026
+
+Verified by `care/test_translation.py` with mocked providers (no real
+audio, keys, or provider calls): ElevenLabs and Intron request shapes
+(multipart fields, server-side key headers), translation step with the
+faithful-translation prompt, English skipping translation, silence as an
+empty caption, not-configured 503 with setup message, provider failure as
+a generic 502 with the provider payload discarded, outsider/other-hospital
+403, consent withdrawal and cancellation blocking both sides, no active
+call blocking, bad type/oversize/bad language rejection, 30/min rate
+limit, audit event recording use + language only (once per 10 minutes, no
+transcript in audit or logs), and the video page panel (languages, consent
+checkbox, verify-critical-details warning, not-configured notice, no keys
+in page). The LiveKit join grant now allows the data channel so captions
+can relay between the two participants; this is asserted in
+`care/test_media.py`.
+
+Not proven: real provider accuracy/latency for Hausa/Igbo/Yoruba/Pidgin
+ward speech (needs owner API keys and real speakers), Intron's current
+request/response shape against their live docs, browser microphone
+capture and caption relay in a real two-device call, and speech-synthesis
+voice quality. Captions are chunked (~6 seconds), not word-by-word
+streaming.
+
+## Community health workers, doctor specialty and dashboards
+
+CHO and CHEW are first-class verified bedside roles (CHPRBN registration,
+owner verification with expiry, facility deactivation), sharing the nurse
+least-privilege case scope: own + named bedside cases only. CHO supervision
+on the CHO dashboard is aggregate CHEW case counts plus the CHEW roster —
+no patient details and no case access. Doctors choose a field/specialty at
+registration (required, Other needs detail), can edit it under Security,
+and it is shown in doctor pickers/lists/case pages with specialty filters
+on the Doctors page and New case; pre-existing doctors without a specialty
+are prompted, not locked out. Every role lands on its own dashboard after
+sign-in (next= still respected); dashboard counts reuse the authorized
+case scope. Covered by `care/test_community_health.py`.

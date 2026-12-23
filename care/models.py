@@ -259,6 +259,7 @@ class CaseEvent(models.Model):
         RESPOND_REMINDER = "RESPOND_REMINDER", "Response reminder sent"
         RESPOND_ESCALATED = "RESPOND_ESCALATED", "Response escalated"
         MESSAGE_SENT = "MESSAGE_SENT", "Message sent"
+        TRANSLATION_USED = "TRANSLATION_USED", "Live translation used"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     case = models.ForeignKey(Case, on_delete=models.PROTECT, related_name="events")
@@ -271,6 +272,9 @@ class CaseEvent(models.Model):
         related_name="case_events",
     )
     event = models.CharField(max_length=20, choices=Event.choices)
+    # Non-clinical qualifier only (e.g. the translation language code).
+    # Never patient details, message text, or transcripts.
+    detail = models.CharField(max_length=32, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

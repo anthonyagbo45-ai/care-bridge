@@ -25,14 +25,40 @@ class Hospital(models.Model):
 class User(AbstractUser):
     class Role(models.TextChoices):
         STAFF = "STAFF", "Hospital team member"
+        CHO = "CHO", "Community Health Officer (CHO)"
+        CHEW = "CHEW", "Community Health Extension Worker (CHEW)"
         NURSE = "NURSE", "Nurse"
-        DOCTOR = "DOCTOR", "Locum doctor"
+        DOCTOR = "DOCTOR", "Doctor"
+
+    class Specialty(models.TextChoices):
+        GENERAL_PRACTICE = "GENERAL_PRACTICE", "General Practice"
+        FAMILY_MEDICINE = "FAMILY_MEDICINE", "Family Medicine"
+        INTERNAL_MEDICINE = "INTERNAL_MEDICINE", "Internal Medicine"
+        GENERAL_SURGERY = "GENERAL_SURGERY", "General Surgery"
+        PAEDIATRICS = "PAEDIATRICS", "Paediatrics"
+        OBSTETRICS_GYNAECOLOGY = "OBSTETRICS_GYNAECOLOGY", "Obstetrics & Gynaecology"
+        EMERGENCY_MEDICINE = "EMERGENCY_MEDICINE", "Emergency Medicine"
+        ANAESTHESIA = "ANAESTHESIA", "Anaesthesia"
+        PSYCHIATRY = "PSYCHIATRY", "Psychiatry"
+        RADIOLOGY = "RADIOLOGY", "Radiology"
+        ORTHOPAEDICS = "ORTHOPAEDICS", "Orthopaedics"
+        OPHTHALMOLOGY = "OPHTHALMOLOGY", "Ophthalmology"
+        ENT = "ENT", "Ear, Nose & Throat (ENT)"
+        DERMATOLOGY = "DERMATOLOGY", "Dermatology"
+        PUBLIC_HEALTH = "PUBLIC_HEALTH", "Public Health / Community Medicine"
+        OTHER = "OTHER", "Other"
 
     STAFF = Role.STAFF
+    CHO = Role.CHO
+    CHEW = Role.CHEW
     NURSE = Role.NURSE
     DOCTOR = Role.DOCTOR
-    # Roles that belong to a hospital and act at the bedside / on site.
-    HOSPITAL_ROLES = (Role.STAFF, Role.NURSE)
+    # Verified bedside care workers: they act for patients at a facility
+    # and see only cases they created or are the named bedside worker for.
+    BEDSIDE_ROLES = (Role.CHO, Role.CHEW, Role.NURSE)
+    COMMUNITY_HEALTH_ROLES = (Role.CHO, Role.CHEW)
+    # Roles that belong to a hospital/facility.
+    HOSPITAL_ROLES = (Role.STAFF,) + BEDSIDE_ROLES
     username = None
     email = models.EmailField(unique=True)
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.STAFF)
@@ -58,6 +84,16 @@ class User(AbstractUser):
     nurse_verified = models.BooleanField(default=False)
     nurse_verified_at = models.DateTimeField(null=True, blank=True)
     nurse_verification_expires_at = models.DateTimeField(null=True, blank=True)
+    # Community health worker (CHO/CHEW) CHPRBN registration verification,
+    # same owner-verification + expiry pattern as nurses/doctors.
+    chw_verified = models.BooleanField(default=False)
+    chw_verified_at = models.DateTimeField(null=True, blank=True)
+    chw_verification_expires_at = models.DateTimeField(null=True, blank=True)
+    # Doctor field/specialty, chosen at registration and editable later.
+    # Blank only for doctors registered before specialties existed; they
+    # are prompted to set it but never locked out for lacking one.
+    specialty = models.CharField(max_length=32, choices=Specialty.choices, blank=True)
+    specialty_detail = models.CharField(max_length=120, blank=True)
     # MFA (TOTP). The secret is only ever stored AES-GCM-encrypted under the
     # dedicated MFA_SECRET_KEY; see accounts/mfa.py. A pending secret belongs
     # to an unfinished enrollment and grants no access by itself.
@@ -79,7 +115,8 @@ class User(AbstractUser):
         constraints = [
             models.UniqueConstraint(Lower("email"), name="accounts_unique_email_lower"),
             models.CheckConstraint(
-                condition=models.Q(hospital__isnull=True) | models.Q(role__in=["STAFF", "NURSE"]),
+                condition=models.Q(hospital__isnull=True)
+                | models.Q(role__in=["STAFF", "CHO", "CHEW", "NURSE"]),
                 name="accounts_hospital_staff_only",
             ),
         ]
@@ -115,6 +152,70 @@ class User(AbstractUser):
         expires_at = self.nurse_verification_expires_at
         return expires_at is None or expires_at > (now or timezone.now())
 
+    @property
+    def chw_verification_expired(self):
+        return bool(
+            self.chw_verified
+            and self.chw_verification_expires_at
+            and self.chw_verification_expires_at <= timezone.now()
+        )
+
+    def chw_verification_current(self, now=None):
+        """True only for a verified CHO/CHEW whose expiry has not passed."""
+        if self.role not in self.COMMUNITY_HEALTH_ROLES or not self.chw_verified:
+            return False
+        expires_at = self.chw_verification_expires_at
+        return expires_at is None or expires_at > (now or timezone.now())
+
+    def registration_current(self, now=None):
+        """Current professional-registration verification for bedside roles."""
+        if self.role == self.Role.NURSE:
+            return self.nurse_verification_current(now)
+        if self.role in self.COMMUNITY_HEALTH_ROLES:
+            return self.chw_verification_current(now)
+        return False
+
+    @property
+    def registration_expired(self):
+        if self.role == self.Role.NURSE:
+            return self.nurse_verification_expired
+        if self.role in self.COMMUNITY_HEALTH_ROLES:
+            return self.chw_verification_expired
+        return False
+
+    @property
+    def registration_verified(self):
+        if self.role == self.Role.NURSE:
+            return self.nurse_verified
+        if self.role in self.COMMUNITY_HEALTH_ROLES:
+            return self.chw_verified
+        return False
+
+    @property
+    def registration_expires_at(self):
+        if self.role == self.Role.NURSE:
+            return self.nurse_verification_expires_at
+        if self.role in self.COMMUNITY_HEALTH_ROLES:
+            return self.chw_verification_expires_at
+        return None
+
+    @property
+    def registration_body(self):
+        """Regulator short name for this role's registration, if any."""
+        if self.role == self.Role.NURSE:
+            return "NMCN"
+        if self.role in self.COMMUNITY_HEALTH_ROLES:
+            return "CHPRBN"
+        return ""
+
+    @property
+    def specialty_label(self):
+        if self.role != self.Role.DOCTOR or not self.specialty:
+            return ""
+        if self.specialty == self.Specialty.OTHER and self.specialty_detail:
+            return self.specialty_detail
+        return self.get_specialty_display()
+
     def verification_current(self, now=None):
         """True only for a verified doctor whose recorded expiry has not passed."""
         if self.role != self.Role.DOCTOR or not self.doctor_verified:
@@ -127,10 +228,12 @@ class User(AbstractUser):
         self.email = self.email.strip().lower()
         if self.hospital_id and self.role not in self.HOSPITAL_ROLES:
             raise ValidationError(
-                {"hospital": "Only hospital team members and nurses have a hospital."}
+                {"hospital": "Only hospital team members and care workers have a hospital."}
             )
-        if self.role == self.Role.NURSE and not self.hospital_id:
-            raise ValidationError({"hospital": "A nurse must belong to a hospital."})
+        if self.role in self.BEDSIDE_ROLES and not self.hospital_id:
+            raise ValidationError(
+                {"hospital": "A nurse, CHO or CHEW must belong to a hospital or facility."}
+            )
         if self.doctor_verified and self.role != self.Role.DOCTOR:
             raise ValidationError({"doctor_verified": "Only a doctor can be verified as a doctor."})
         if self.role != self.Role.DOCTOR and (
@@ -159,6 +262,32 @@ class User(AbstractUser):
                     )
                 }
             )
+        if self.chw_verified and self.role not in self.COMMUNITY_HEALTH_ROLES:
+            raise ValidationError(
+                {"chw_verified": "Only a CHO or CHEW can be verified as a community health worker."}
+            )
+        if self.role not in self.COMMUNITY_HEALTH_ROLES and (
+            self.chw_verified_at or self.chw_verification_expires_at
+        ):
+            raise ValidationError(
+                {"chw_verified_at": "Only a CHO or CHEW can have CHPRBN verification dates."}
+            )
+        if (
+            self.chw_verified_at
+            and self.chw_verification_expires_at
+            and self.chw_verification_expires_at <= self.chw_verified_at
+        ):
+            raise ValidationError(
+                {
+                    "chw_verification_expires_at": (
+                        "Verification expiry must be after the verification time."
+                    )
+                }
+            )
+        if self.role != self.Role.DOCTOR and (self.specialty or self.specialty_detail):
+            raise ValidationError({"specialty": "Only a doctor has a specialty."})
+        if self.specialty == self.Specialty.OTHER and not self.specialty_detail.strip():
+            raise ValidationError({"specialty_detail": "Describe your field or specialty."})
         if (
             self.doctor_verified_at
             and self.doctor_verification_expires_at
