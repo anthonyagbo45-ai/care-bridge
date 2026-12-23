@@ -2,15 +2,19 @@
 // hospital questions at once. Server-side validation still enforces every
 // requirement; this only removes confusion. Without JS all fields show.
 (function () {
-  var role = document.getElementById("id_role");
-  if (!role) return;
+  var roleInputs = document.querySelectorAll('input[name="role"]');
+  if (!roleInputs.length) return;
+  function roleValue() {
+    var checked = document.querySelector('input[name="role"]:checked');
+    return checked ? checked.value : "STAFF";
+  }
   var bedside = ["CHO", "CHEW", "NURSE"];
   function toggle(name, show) {
     var wrap = document.querySelector('[data-field="' + name + '"]');
     if (wrap) wrap.hidden = !show;
   }
   function update() {
-    var value = role.value;
+    var value = roleValue();
     toggle("hospital_name", value === "STAFF");
     toggle("hospital", bedside.indexOf(value) !== -1);
     toggle("registration_number", value !== "STAFF");
@@ -28,7 +32,7 @@
     var specialty = document.getElementById("id_specialty");
     toggle("specialty_detail", value === "DOCTOR" && specialty && specialty.value === "OTHER");
   }
-  role.addEventListener("change", update);
+  roleInputs.forEach(function (input) { input.addEventListener("change", update); });
   var specialty = document.getElementById("id_specialty");
   if (specialty) specialty.addEventListener("change", update);
   update();
