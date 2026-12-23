@@ -39,7 +39,13 @@ class RegistrationForm(forms.Form):
         widget=forms.EmailInput(attrs={"autocomplete": "email", "placeholder": "you@example.com"}),
         help_text="Use an email you can open now — we will send a link to confirm it.",
     )
-    role = forms.ChoiceField(choices=User.Role.choices, label="I am a")
+    role = forms.ChoiceField(
+        choices=User.Role.choices,
+        label="I am a",
+        widget=forms.RadioSelect(attrs={"class": "role-cards"}),
+        help_text="Tap the one that describes you.",
+        initial=User.Role.STAFF,
+    )
     hospital_name = forms.CharField(
         max_length=160,
         required=False,

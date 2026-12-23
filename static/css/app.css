@@ -95,3 +95,10 @@
 .help-text{font-size:13px}
 .field label{font-size:14px}
 @media(max-width:760px){.main-nav a{padding:12px 2px;min-height:44px;display:inline-flex;align-items:center}}
+
+/* Role picker: big tappable cards instead of a dropdown */
+.role-cards{display:grid;gap:10px;margin:0;padding:0}
+.role-cards>div{display:flex}
+.role-cards label{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:14px 16px;border:2px solid #c9d5cd;border-radius:10px;cursor:pointer;font-size:16px;font-weight:600;background:#fff}
+.role-cards input{width:24px;height:24px;accent-color:var(--teal);flex-shrink:0}
+.role-cards label:has(input:checked){border-color:var(--teal);background:var(--teal-pale)}

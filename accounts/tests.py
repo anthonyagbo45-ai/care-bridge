@@ -97,6 +97,13 @@ class RegistrationTests(AccountFixture):
         response = self.client.get(reverse("accounts:register"))
         self.assertContains(response, "No approved hospital or facility yet")
 
+    def test_register_role_is_tappable_cards_not_dropdown(self):
+        response = self.client.get(reverse("accounts:register"))
+        self.assertContains(response, 'class="role-cards"')
+        self.assertContains(response, "Tap the one that describes you.")
+        for label in ("Hospital team member", "Nurse", "Doctor"):
+            self.assertContains(response, label)
+
     def test_register_cannot_self_approve_or_join_named_existing_hospital(self):
         response = self.client.post(
             reverse("accounts:register"),
