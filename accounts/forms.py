@@ -10,8 +10,15 @@ from .models import DoctorAvailability, Hospital, OnCallWindow, User
 
 class EmailAuthenticationForm(AuthenticationForm):
     username = forms.EmailField(
-        label="Email address", widget=forms.EmailInput(attrs={"autofocus": True})
+        label="Email address",
+        widget=forms.EmailInput(
+            attrs={"autofocus": True, "autocomplete": "email", "placeholder": "you@example.com"}
+        ),
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["password"].widget.attrs["autocomplete"] = "current-password"
 
     def clean_username(self):
         return self.cleaned_data["username"].strip().lower()
@@ -22,13 +29,22 @@ class EmailAuthenticationForm(AuthenticationForm):
 
 
 class RegistrationForm(forms.Form):
-    full_name = forms.CharField(max_length=150, label="Your full name")
-    email = forms.EmailField(label="Email address")
+    full_name = forms.CharField(
+        max_length=150,
+        label="Your full name",
+        widget=forms.TextInput(attrs={"autocomplete": "name", "placeholder": "e.g. Amina Bello"}),
+    )
+    email = forms.EmailField(
+        label="Email address",
+        widget=forms.EmailInput(attrs={"autocomplete": "email", "placeholder": "you@example.com"}),
+        help_text="Use an email you can open now — we will send a link to confirm it.",
+    )
     role = forms.ChoiceField(choices=User.Role.choices, label="I am a")
     hospital_name = forms.CharField(
         max_length=160,
         required=False,
         help_text="Enter your hospital name. The service owner must approve it.",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. General Hospital, Kano"}),
     )
     hospital = forms.ModelChoiceField(
         queryset=Hospital.objects.none(),
@@ -41,6 +57,7 @@ class RegistrationForm(forms.Form):
         required=False,
         label="Professional registration number",
         help_text="The owner verifies it before you can access cases.",
+        widget=forms.TextInput(attrs={"placeholder": "Type the number on your registration card"}),
     )
     specialty = forms.ChoiceField(
         choices=[("", "Choose your field / specialty")] + list(User.Specialty.choices),
@@ -57,10 +74,15 @@ class RegistrationForm(forms.Form):
     password1 = forms.CharField(
         label="Password",
         strip=False,
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
         help_text=password_validation.password_validators_help_text_html(),
     )
-    password2 = forms.CharField(label="Confirm password", strip=False, widget=forms.PasswordInput)
+    password2 = forms.CharField(
+        label="Confirm password",
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        help_text="Type the same password again.",
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -3,13 +3,13 @@
 {% block content %}
 <section class="card form-card form-page">
   <span class="eyebrow">ACCOUNT SECURITY</span>
-  <h1>Multi-factor authentication</h1>
+  <h1>Extra security code (MFA)</h1>
   {% if mfa_required and not mfa_enabled %}
     <div class="notice notice-waiting" role="alert"><strong>Enrollment required.</strong>
     <p>This service requires multi-factor authentication. Enroll an authenticator app below before using Care Bridge.</p></div>
   {% endif %}
   {% if mfa_enabled %}
-    <p><strong>MFA is on</strong> for {{ account.email }} since {{ account.mfa_enabled_at|date:"d M Y" }}.
+    <p><strong>Extra security code is on</strong> for {{ account.email }} since {{ account.mfa_enabled_at|date:"d M Y" }}.
     Signing in needs your password and a code from your authenticator app.</p>
     <p class="muted">Recovery codes remaining: {{ recovery_remaining }} of 10. Each code works once; keep them somewhere safe and private.</p>
     <div class="button-row">
@@ -17,11 +17,11 @@
       <a class="button button-quiet" href="{% url 'accounts:mfa-disable' %}">Turn MFA off</a>
     </div>
   {% else %}
-    <p><strong>MFA is off</strong> for {{ account.email }}. With MFA on, signing in needs your
+    <p><strong>Extra security code is off</strong> for {{ account.email }}. With MFA on, signing in needs your
     password and a 6-digit code from an authenticator app (for example Google Authenticator,
     Authy or Microsoft Authenticator), so a stolen password alone is not enough.</p>
     {% if mfa_key_configured %}
-      <a class="button button-primary" href="{% url 'accounts:mfa-enroll' %}">Set up MFA</a>
+      <a class="button button-primary" href="{% url 'accounts:mfa-enroll' %}">Set up the extra security code</a>
     {% else %}
       <div class="notice notice-waiting"><strong>Enrollment unavailable.</strong>
       <p>The service owner has not configured MFA on this server yet (MFA_SECRET_KEY). Ask them to configure it, then return here.</p></div>

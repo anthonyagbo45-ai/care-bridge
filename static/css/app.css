@@ -86,3 +86,12 @@
 @media(max-width:760px){.dashboard-columns{grid-template-columns:1fr}}
 
 [hidden]{display:none!important}
+
+/* Easy-to-use pass: bigger tap targets and readable help text on phones. */
+.button-small{min-height:44px;padding:11px 14px}
+.back-link{min-height:44px}
+.main-nav a{padding:14px 2px}
+.checkbox-field input{width:24px;height:24px;min-width:24px}
+.help-text{font-size:13px}
+.field label{font-size:14px}
+@media(max-width:760px){.main-nav a{padding:12px 2px;min-height:44px;display:inline-flex;align-items:center}}
