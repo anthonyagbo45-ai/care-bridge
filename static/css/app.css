@@ -84,3 +84,5 @@
 .count-list li{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid var(--line)}
 .count-list li:last-child{border-bottom:0}
 @media(max-width:760px){.dashboard-columns{grid-template-columns:1fr}}
+
+[hidden]{display:none!important}
