@@ -127,8 +127,7 @@ class CaseForm(forms.ModelForm):
                 attrs={
                     "rows": 4,
                     "placeholder": (
-                        "e.g. Fever for 3 days, now vomiting. "
-                        "Please advise on treatment."
+                        "e.g. Fever for 3 days, now vomiting. Please advise on treatment."
                     ),
                 }
             ),
