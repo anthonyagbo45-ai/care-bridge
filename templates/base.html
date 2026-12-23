@@ -4,8 +4,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <title>{% block title %}Care Bridge{% endblock %} · Care Bridge</title>
+  <script src="{% static 'js/theme.js' %}"></script>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% block extra_head %}{% endblock %}
 </head>
@@ -26,12 +27,14 @@
           {% if user.role == 'DOCTOR' %}<a href="{% url 'accounts:availability' %}" {% if request.resolver_match.url_name == 'availability' %}aria-current="page"{% endif %}>Availability</a>{% endif %}
           <a href="{% url 'accounts:security' %}" {% if request.resolver_match.url_name == 'security' %}aria-current="page"{% endif %}>Security</a>
         </nav>
+        {% include "includes/theme_toggle.html" %}
         <div class="account-area">
           <span class="account-name">{{ user.get_full_name|default:user.email }}<small>{% if user.role == 'DOCTOR' %}Doctor{% if user.specialty_label %} · {{ user.specialty_label }}{% endif %}{% elif user.role == 'STAFF' %}{{ user.hospital.name }}{% else %}{{ user.get_role_display }} · {{ user.hospital.name }}{% endif %}</small></span>
           <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="button button-quiet button-small" type="submit">Sign out</button></form>
         </div>
       {% else %}
         <span class="header-note">Bridging the gap in healthcare</span>
+        {% include "includes/theme_toggle.html" %}
       {% endif %}
     </div>
   </header>

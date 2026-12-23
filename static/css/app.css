@@ -102,3 +102,66 @@
 .role-cards label{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:14px 16px;border:2px solid #c9d5cd;border-radius:10px;cursor:pointer;font-size:16px;font-weight:600;background:#fff}
 .role-cards input{width:24px;height:24px;accent-color:var(--teal);flex-shrink:0}
 .role-cards label:has(input:checked){border-color:var(--teal);background:var(--teal-pale)}
+
+/* Dark / light choice: toggle in header, choice saved per device.
+   Default follows the device; html[data-theme] is set by js/theme.js. */
+.theme-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;margin-left:auto;border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink);font-size:14px;font-weight:650;flex-shrink:0}
+.theme-toggle:hover{border-color:var(--teal);color:var(--teal)}
+.theme-toggle svg{width:19px;height:19px}
+.theme-icon-sun{display:none}
+html[data-theme="dark"] .theme-icon-sun{display:block}
+html[data-theme="dark"] .theme-icon-moon{display:none}
+.header-note+.theme-toggle{margin-left:0}
+.account-area{margin-left:0}
+@media(max-width:760px){.account-area{margin-left:0}.theme-toggle{padding:10px 13px}}
+@media(max-width:480px){.theme-toggle{font-size:13px;padding:9px 12px}}
+
+html[data-theme="dark"]{color-scheme:dark;--ink:#e9f2ec;--muted:#a9bcb1;--teal:#5fd0b4;--teal-dark:#93e3cd;--teal-pale:#17332c;--paper:#0e1714;--white:#16241f;--line:#2b3e36;--amber:#e3b964;--amber-bg:#2e2716;--red:#f0938a;--shadow:0 3px 18px #00000055}
+html[data-theme="dark"] .brand-mark{background:#177a68}
+html[data-theme="dark"] .skip-link{background:#177a68}
+html[data-theme="dark"] .button-primary{background:#177a68;color:#fff;box-shadow:none}
+html[data-theme="dark"] .button-primary:hover{background:#1e8c76;color:#fff}
+html[data-theme="dark"] .button-secondary{background:var(--white);color:var(--teal);border-color:#37574c}
+html[data-theme="dark"] .button-secondary:hover{background:var(--teal-pale);color:var(--teal-dark);border-color:#4a7263}
+html[data-theme="dark"] .button-quiet:hover{background:#1d2f28;color:var(--teal)}
+html[data-theme="dark"] .field input:not([type=checkbox]):not([type=radio]),html[data-theme="dark"] .field select,html[data-theme="dark"] .field textarea{background:#101d18;border-color:#37574c;color:var(--ink)}
+html[data-theme="dark"] .field input::placeholder,html[data-theme="dark"] .field textarea::placeholder{color:#7d9186}
+html[data-theme="dark"] .field input[aria-invalid=true],html[data-theme="dark"] .field select[aria-invalid=true],html[data-theme="dark"] .field textarea[aria-invalid=true]{border-color:#c96a5e}
+html[data-theme="dark"] .role-cards label{background:var(--white);border-color:#37574c}
+html[data-theme="dark"] .role-cards label:has(input:checked){border-color:var(--teal);background:var(--teal-pale)}
+html[data-theme="dark"] .notice{border-color:#2f4a3f}
+html[data-theme="dark"] .notice-error,html[data-theme="dark"] .notice-errorlist{background:#38201d;border-color:#5c3530;color:#f2b8b0}
+html[data-theme="dark"] .notice-waiting{border-color:#57471f;color:#eccf92}
+html[data-theme="dark"] .notice-subtle{background:#1a2922}
+html[data-theme="dark"] .emergency-note{background:#26200f;border-color:#57471f;color:#e6cf9a}
+html[data-theme="dark"] .emergency-note>span{border-color:#8a713d}
+html[data-theme="dark"] .site-footer{background:#0b130f}
+html[data-theme="dark"] .main-nav{border-top-color:var(--line)}
+html[data-theme="dark"] .case-row:hover{background:#1a2a23}
+html[data-theme="dark"] .patient-avatar,html[data-theme="dark"] .empty-icon{background:#1c332a;border-color:#2f4a3f}
+html[data-theme="dark"] .case-meta{color:#93a89b}
+html[data-theme="dark"] .case-meta>span+span:before{color:#5d7268}
+html[data-theme="dark"] .status{color:#eccf92;background:#33290f}
+html[data-theme="dark"] .status-in_review{background:#1d2c44;color:#a9c4ee}
+html[data-theme="dark"] .status-responded,html[data-theme="dark"] .status-active,html[data-theme="dark"] .availability-available,html[data-theme="dark"] .availability-on-call{color:#8fd8ae;background:#173325}
+html[data-theme="dark"] .status-acknowledged,html[data-theme="dark"] .urgency-routine,html[data-theme="dark"] .availability-not-set{color:#a9c6b4;background:#1e2f27}
+html[data-theme="dark"] .status-declined,html[data-theme="dark"] .status-revoked,html[data-theme="dark"] .status-cancelled{color:#cbb9a4;background:#2c2620}
+html[data-theme="dark"] .availability-busy,html[data-theme="dark"] .urgency-urgent{color:#eccf92;background:#33290f}
+html[data-theme="dark"] .availability-off-duty,html[data-theme="dark"] .urgency-overdue{color:#f2b8b0;background:#38201d}
+html[data-theme="dark"] .stage-card{background:#1a2f26;border-color:#2f4a3f}
+html[data-theme="dark"] .stage-card p{color:#a9c6b4}
+html[data-theme="dark"] .stage-icon{background:#21402f;border-color:#37574c}
+html[data-theme="dark"] .stage-ready{background:#1a3325}
+html[data-theme="dark"] .response-card{border-color:#37574c}
+html[data-theme="dark"] .response-card>.card-heading{background:#1a2f26}
+html[data-theme="dark"] .response-check{background:#21402f}
+html[data-theme="dark"] .small-mark{background:#1c332a;border-color:#2f4a3f}
+html[data-theme="dark"] .optional-label{background:#22352d}
+html[data-theme="dark"] .not-supplied{color:#93a89b}
+html[data-theme="dark"] .file-status{color:#e3b964}
+html[data-theme="dark"] .file-blocked{color:#f0a294}
+html[data-theme="dark"] .meta-divider{color:#5d7268}
+html[data-theme="dark"] .case-message-own,html[data-theme="dark"] .caption-mine{background:#1b352b}
+html[data-theme="dark"] .updates-ready{border-color:#37574c}
+html[data-theme="dark"] .updates-paused{border-color:#57471f}
+html[data-theme="dark"] table{color:var(--ink)}
