@@ -105,18 +105,18 @@
 
 /* Dark / light choice: toggle in header, choice saved per device.
    Default follows the device; html[data-theme] is set by js/theme.js. */
-.theme-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;margin-left:auto;border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink);font-size:14px;font-weight:650;flex-shrink:0}
+.theme-toggle{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;margin-left:auto;border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink);font-size:13px;font-weight:650;flex-shrink:0}
 .theme-toggle:hover{border-color:var(--teal);color:var(--teal)}
-.theme-toggle svg{width:19px;height:19px}
+.theme-toggle svg{width:16px;height:16px}
 .theme-icon-sun{display:none}
 html[data-theme="dark"] .theme-icon-sun{display:block}
 html[data-theme="dark"] .theme-icon-moon{display:none}
 .header-note+.theme-toggle{margin-left:0}
 .account-area{margin-left:0}
-@media(max-width:760px){.account-area{margin-left:0}.theme-toggle{padding:10px 13px}}
-@media(max-width:480px){.theme-toggle{font-size:13px;padding:9px 12px}}
+@media(max-width:760px){.account-area{margin-left:0}.theme-toggle{padding:6px 10px}}
+@media(max-width:480px){.theme-toggle{font-size:12px;padding:6px 10px}}
 
-html[data-theme="dark"]{color-scheme:dark;--ink:#e9f2ec;--muted:#a9bcb1;--teal:#5fd0b4;--teal-dark:#93e3cd;--teal-pale:#17332c;--paper:#0e1714;--white:#16241f;--line:#2b3e36;--amber:#e3b964;--amber-bg:#2e2716;--red:#f0938a;--shadow:0 3px 18px #00000055}
+html[data-theme="dark"]{color-scheme:dark;--ink:#e9f2ec;--muted:#a9bcb1;--teal:#5fd0b4;--teal-dark:#93e3cd;--teal-pale:#17332c;--paper:#000000;--white:#0d120f;--line:#2b3e36;--amber:#e3b964;--amber-bg:#2e2716;--red:#f0938a;--shadow:0 3px 18px #00000055}
 html[data-theme="dark"] .brand-mark{background:#177a68}
 html[data-theme="dark"] .skip-link{background:#177a68}
 html[data-theme="dark"] .button-primary{background:#177a68;color:#fff;box-shadow:none}
@@ -165,3 +165,8 @@ html[data-theme="dark"] .case-message-own,html[data-theme="dark"] .caption-mine{
 html[data-theme="dark"] .updates-ready{border-color:#37574c}
 html[data-theme="dark"] .updates-paused{border-color:#57471f}
 html[data-theme="dark"] table{color:var(--ink)}
+
+html[data-theme="dark"] body{background:#000}
+html[data-theme="dark"] .site-header{background:#050807}
+html[data-theme="dark"] .site-footer{background:#050807}
+html[data-theme="dark"] .card{background:#0d120f}
