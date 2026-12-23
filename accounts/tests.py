@@ -88,14 +88,14 @@ class RegistrationTests(AccountFixture):
         self.assertContains(response, 'data-field="hospital"')
         self.assertContains(response, "js/register.js")
         # Help text appears once, not duplicated by the template.
-        self.assertContains(response, "Enter your hospital name.", count=1)
+        self.assertContains(response, "Not in the list? Type your hospital name", count=1)
         self.assertNotContains(response, "Hospital team members only")
         self.assertNotContains(response, "CHPRBN registration number. The owner")
 
     def test_register_explains_when_no_approved_hospital_exists(self):
         Hospital.objects.update(is_approved=False)
         response = self.client.get(reverse("accounts:register"))
-        self.assertContains(response, "No approved hospital or facility yet")
+        self.assertContains(response, "No hospital in the list yet")
 
     def test_register_role_is_tappable_cards_not_dropdown(self):
         response = self.client.get(reverse("accounts:register"))
@@ -117,6 +117,21 @@ class RegistrationTests(AccountFixture):
                 is_superuser="1",
             ),
         )
+        # Choosing from the list AND typing a name is rejected, and the
+        # extra self-approval fields are ignored either way.
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(User.objects.filter(email="new@example.invalid").exists())
+        response = self.client.post(
+            reverse("accounts:register"),
+            self.registration_data(
+                role="STAFF",
+                hospital_name="Brand New Hospital",
+                doctor_verified="1",
+                email_verified_at="2026-01-01",
+                is_staff="1",
+                is_superuser="1",
+            ),
+        )
         self.assertRedirects(response, reverse("accounts:registration-done"))
         user = User.objects.get(email="new@example.invalid")
         self.assertNotEqual(user.hospital_id, self.hospital.pk)
@@ -130,16 +145,73 @@ class RegistrationTests(AccountFixture):
         self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_doctor_registration_has_no_hospital_and_needs_owner_verification(self):
-        form = RegistrationForm(self.registration_data(hospital_name="Ignored Hospital"))
+        form = RegistrationForm(self.registration_data(hospital_name="Doctor Typed Hospital"))
         self.assertTrue(form.is_valid(), form.errors)
         user = form.save()
         self.assertIsNone(user.hospital_id)
+        typed = Hospital.objects.get(name="Doctor Typed Hospital")
+        self.assertFalse(typed.is_approved)
         self.assertFalse(user.doctor_verified)
         self.assertEqual(user.registration_number, "FICTIONAL-2")
 
+    def test_staff_selects_approved_hospital_without_duplicate(self):
+        before = Hospital.objects.count()
+        form = RegistrationForm(
+            self.registration_data(role="STAFF", hospital=str(self.hospital.pk))
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+        self.assertEqual(user.hospital_id, self.hospital.pk)
+        self.assertEqual(Hospital.objects.count(), before)
+
+    def test_nurse_types_new_hospital_pending_until_admin_approves(self):
+        form = RegistrationForm(
+            self.registration_data(
+                role="NURSE", specialty="", hospital_name="Typed Community Clinic"
+            )
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+        self.assertEqual(user.hospital.name, "Typed Community Clinic")
+        self.assertFalse(user.hospital.is_approved)
+
+    def test_typed_name_matching_existing_hospital_is_reused(self):
+        before = Hospital.objects.count()
+        form = RegistrationForm(
+            self.registration_data(
+                role="CHEW", specialty="", hospital_name=self.hospital.name.upper()
+            )
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+        self.assertEqual(user.hospital_id, self.hospital.pk)
+        self.assertEqual(Hospital.objects.count(), before)
+
+    def test_both_choose_and_type_is_rejected(self):
+        form = RegistrationForm(
+            self.registration_data(
+                role="NURSE",
+                specialty="",
+                hospital=str(self.hospital.pk),
+                hospital_name="Somewhere Else",
+            )
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("hospital_name", form.errors)
+
+    def test_bedside_neither_choose_nor_type_is_rejected(self):
+        form = RegistrationForm(self.registration_data(role="CHO", specialty=""))
+        self.assertFalse(form.is_valid())
+        self.assertIn("hospital", form.errors)
+
+    def test_doctor_neither_choose_nor_type_succeeds(self):
+        form = RegistrationForm(self.registration_data())
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertIsNone(form.save().hospital_id)
+
     def test_role_requirements_and_password_validation(self):
         for data, field in [
-            (self.registration_data(role="STAFF"), "hospital_name"),
+            (self.registration_data(role="STAFF"), "hospital"),
             (self.registration_data(registration_number=""), "registration_number"),
             (self.registration_data(password1="abc", password2="abc"), "password1"),
             (self.registration_data(password2="different-password-123"), "password2"),

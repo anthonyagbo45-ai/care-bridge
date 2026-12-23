@@ -32,10 +32,16 @@ class OwnerOnlyAdmin:
 
 @admin.register(Hospital)
 class HospitalAdmin(OwnerOnlyAdmin, admin.ModelAdmin):
+    """The admin adds hospitals here; approved ones appear in the
+    registration list for users to choose. Hospitals users typed at
+    registration arrive unapproved for the admin to check."""
+
     list_display = ("name", "is_approved", "created_at")
+    list_editable = ("is_approved",)
     list_filter = ("is_approved",)
     search_fields = ("name",)
     readonly_fields = ("id", "created_at")
+    fields = ("name", "is_approved", "created_at")
 
 
 @admin.register(User)
