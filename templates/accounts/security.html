@@ -48,6 +48,28 @@
     </div>
   </form>
 </section>
+{% if transfer_form %}
+<section class="card form-card form-page">
+  <span class="eyebrow">YOUR HOSPITAL</span>
+  <h2>Change my hospital</h2>
+  {% if current_hospital %}<p>You currently work at <strong>{{ current_hospital.name }}</strong>.</p>{% else %}<p>You do not have a hospital yet.</p>{% endif %}
+  {% if pending_transfer %}
+  <div class="notice notice-waiting" role="status"><strong>Waiting for approval.</strong>
+  <p>You asked to move to <strong>{{ pending_transfer.to_hospital.name }}</strong> on {{ pending_transfer.requested_at|date:"d M Y" }}. You stay at your current hospital until the new hospital's team or the admin approves. Your old hospital's patient cases stay with them — they do not move with you.</p></div>
+  <form method="post" action="{% url 'accounts:hospital-transfer-cancel' %}">
+    {% csrf_token %}
+    <div class="button-row"><button class="button button-quiet" type="submit">Cancel this request</button></div>
+  </form>
+  {% else %}
+  <p>Moved to a new hospital? Choose it below and ask to change. The new hospital's team or the admin will approve it, and you stay at your current hospital until they do.</p>
+  <form method="post" action="{% url 'accounts:hospital-transfer' %}" class="stack-form">
+    {% csrf_token %}
+    {% for field in transfer_form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="help-text">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endfor %}
+    <div class="button-row"><button class="button button-primary" type="submit">Ask to change hospital</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 {% if specialty_form %}
 <section class="card form-card form-page">
   <span class="eyebrow">YOUR SPECIALTY</span>

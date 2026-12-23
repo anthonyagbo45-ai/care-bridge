@@ -23,6 +23,7 @@ from .availability import attach_availability, effective_availability
 from .forms import (
     AvailabilityForm,
     EmailAuthenticationForm,
+    HospitalTransferForm,
     InviteDoctorForm,
     OnCallWindowForm,
     PasswordResetConfirmForm,
@@ -30,8 +31,16 @@ from .forms import (
     RegistrationForm,
     SpecialtyForm,
 )
-from .models import DoctorAvailability, LocumLink, OnCallWindow, User
-from .services import change_link, eligible, invite_doctor, set_care_worker_active
+from .models import DoctorAvailability, HospitalTransferRequest, LocumLink, OnCallWindow, User
+from .services import (
+    cancel_hospital_transfer,
+    change_link,
+    decide_hospital_transfer,
+    eligible,
+    invite_doctor,
+    request_hospital_transfer,
+    set_care_worker_active,
+)
 from .throttles import account_throttle
 from .tokens import (
     activation_token,
@@ -595,7 +604,21 @@ def _care_team_context(request):
         role__in=User.BEDSIDE_ROLES, hospital_id=user.hospital_id
     ).order_by("role", "first_name", "email")
     page = Paginator(workers, 30).get_page(request.GET.get("page"))
-    return {"user": user, "workers": page.object_list, "nurses": page.object_list, "page_obj": page}
+    incoming_transfers = (
+        HospitalTransferRequest.objects.filter(
+            to_hospital_id=user.hospital_id,
+            state=HospitalTransferRequest.State.PENDING,
+        )
+        .select_related("user", "from_hospital")
+        .order_by("requested_at")
+    )
+    return {
+        "user": user,
+        "workers": page.object_list,
+        "nurses": page.object_list,
+        "page_obj": page,
+        "incoming_transfers": incoming_transfers,
+    }
 
 
 @private_page
@@ -652,3 +675,66 @@ def specialty_update(request):
         locked.save(update_fields=["specialty", "specialty_detail"])
     messages.success(request, "Your specialty has been updated.")
     return redirect("accounts:security")
+
+
+@private_page
+@login_required
+@sensitive_post_parameters()
+@require_POST
+def hospital_transfer_request(request):
+    """Ask to change to another approved hospital (Security page)."""
+    form = HospitalTransferForm(request.POST, user=request.user)
+    if not form.is_valid():
+        messages.error(request, "Choose your new hospital from the list.")
+        return redirect("accounts:security")
+    try:
+        transfer = request_hospital_transfer(request.user.pk, form.cleaned_data["to_hospital"].pk)
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+        return redirect("accounts:security")
+    messages.success(
+        request,
+        f"Your request to move to {transfer.to_hospital.name} has been sent. "
+        "You stay at your current hospital until the new hospital's team or "
+        "the admin approves it.",
+    )
+    return redirect("accounts:security")
+
+
+@private_page
+@login_required
+@require_POST
+def hospital_transfer_cancel(request):
+    try:
+        cancel_hospital_transfer(request.user.pk)
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(request, "Your hospital change request has been cancelled.")
+    return redirect("accounts:security")
+
+
+@private_page
+@login_required
+@sensitive_post_parameters()
+@require_POST
+def hospital_transfer_decide(request, transfer_id, action):
+    """Destination hospital team approves/rejects an incoming move."""
+    if action not in {"approve", "reject"}:
+        raise PermissionDenied
+    try:
+        transfer = decide_hospital_transfer(
+            request.user.pk, transfer_id, approve=action == "approve"
+        )
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+        return redirect("accounts:care-team")
+    if action == "approve":
+        messages.success(
+            request,
+            f"{transfer.user.get_full_name() or transfer.user.email} has joined "
+            f"{transfer.to_hospital.name}.",
+        )
+    else:
+        messages.success(request, "The hospital change request was not approved.")
+    return redirect("accounts:care-team")

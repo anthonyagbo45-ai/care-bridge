@@ -4,7 +4,15 @@ from django.db import transaction
 
 from .forms import AdminUserChangeForm, AdminUserCreationForm
 from .mfa import audit, clear_mfa, delete_user_sessions
-from .models import DoctorAvailability, Hospital, MfaAuditEvent, OnCallWindow, User
+from .models import (
+    DoctorAvailability,
+    Hospital,
+    HospitalTransferRequest,
+    MfaAuditEvent,
+    OnCallWindow,
+    User,
+)
+from .services import decide_hospital_transfer
 
 admin.site.site_header = "Care Bridge owner"
 admin.site.site_title = "Care Bridge"
@@ -213,3 +221,57 @@ class OnCallWindowAdmin(ReadOnlyOwnerAdmin):
     list_display = ("doctor", "weekday", "start_time", "end_time")
     list_filter = ("weekday",)
     readonly_fields = ("id", "doctor", "weekday", "start_time", "end_time", "created_at")
+
+
+@admin.register(HospitalTransferRequest)
+class HospitalTransferRequestAdmin(OwnerOnlyAdmin, admin.ModelAdmin):
+    """Hospital-change requests. The destination hospital's team can
+    approve in the app; the admin can approve here instead — whoever
+    decides first. Use the actions so the move actually happens."""
+
+    list_display = ("user", "from_hospital", "to_hospital", "state", "requested_at", "decided_by")
+    list_filter = ("state",)
+    search_fields = ("user__email", "user__first_name")
+    readonly_fields = (
+        "id",
+        "user",
+        "from_hospital",
+        "to_hospital",
+        "state",
+        "requested_at",
+        "decided_at",
+        "decided_by",
+    )
+    actions = ("approve_transfers", "reject_transfers")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        # Decisions go through the actions below, never by editing state.
+        return False
+
+    def _decide(self, request, queryset, approve):
+        from django.core.exceptions import ValidationError
+
+        decided = 0
+        for transfer in queryset:
+            try:
+                decide_hospital_transfer(request.user.pk, transfer.pk, approve=approve)
+            except ValidationError as exc:
+                self.message_user(request, " ".join(exc.messages), level=messages.WARNING)
+            else:
+                decided += 1
+        if decided:
+            verb = "approved and moved" if approve else "not approved"
+            self.message_user(
+                request, f"{decided} hospital change(s) {verb}.", level=messages.SUCCESS
+            )
+
+    @admin.action(description="Approve hospital change (move the user)")
+    def approve_transfers(self, request, queryset):
+        self._decide(request, queryset, approve=True)
+
+    @admin.action(description="Do not approve hospital change")
+    def reject_transfers(self, request, queryset):
+        self._decide(request, queryset, approve=False)

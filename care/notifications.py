@@ -8,7 +8,9 @@ delivery semantics simple and auditable.
 
 Emails contain no patient or clinical details — only a generic line and a
 sign-in link (the case UUID path, or the inbox for withdrawal/cancellation
-notices where the doctor no longer has case access). Delivery is
+notices where the doctor no longer has case access). Account-event emails
+(doctor invitation, hospital transfer) name only the hospital and the
+people involved, never a patient. Delivery is
 at-least-once: a crash after the mail server accepts a message but before
 the row is marked sent can produce one duplicate after the claim lease
 expires. The dedupe key prevents duplicate queueing, not that final
@@ -25,7 +27,7 @@ from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import LocumLink, User
+from accounts.models import HospitalTransferRequest, LocumLink, User
 
 from .models import Case, NotificationOutbox
 
@@ -168,13 +170,22 @@ def notifications_enabled():
     return bool(getattr(settings, "NOTIFICATIONS_ENABLED", True))
 
 
-def queue_notification(kind, case, recipient_id, actor_id, dedupe_suffix=""):
+def queue_notification(
+    kind,
+    case,
+    recipient_id,
+    actor_id,
+    dedupe_suffix="",
+    locum_link=None,
+    transfer_request=None,
+):
     """Queue one notification inside the caller's transaction.
 
     Returns the outbox row, or None when notifications are disabled, the
     recipient is the actor, or the recipient is inactive, unverified or
     has turned notifications off. Hospital events go to the case creator
-    only (not every staff member) to avoid inbox spam.
+    only (not every staff member) to avoid inbox spam. Account events pass
+    ``case=None`` with ``locum_link`` or ``transfer_request`` instead.
     """
     if not notifications_enabled() or recipient_id is None or recipient_id == actor_id:
         return None
@@ -194,7 +205,8 @@ def queue_notification(kind, case, recipient_id, actor_id, dedupe_suffix=""):
         # One new-case notice per assignment epoch: reassignment (even back
         # to a previous doctor) queues afresh, duplicates do not.
         dedupe_suffix = case.assigned_at.isoformat()
-    dedupe_key = f"{kind}:{case.pk}:{recipient_id}"
+    reference = case or locum_link or transfer_request
+    dedupe_key = f"{kind}:{reference.pk}:{recipient_id}"
     if dedupe_suffix:
         dedupe_key = f"{dedupe_key}:{dedupe_suffix}"
     row, _created = NotificationOutbox.objects.get_or_create(
@@ -203,10 +215,62 @@ def queue_notification(kind, case, recipient_id, actor_id, dedupe_suffix=""):
             "kind": kind,
             "recipient_id": recipient_id,
             "case": case,
+            "locum_link": locum_link,
+            "transfer_request": transfer_request,
             "next_attempt_at": timezone.now(),
         },
     )
     return row
+
+
+def queue_doctor_invitation(link, actor_id):
+    """Queue the invitation email for a (re-)invited doctor.
+
+    Each invitation epoch queues afresh (dedupe suffix is the queueing
+    instant), and any still-unsent notice from a previous epoch is
+    superseded so the doctor never receives two invitation emails for
+    what is now one pending invitation. Runs in the caller's transaction.
+    """
+    NotificationOutbox.objects.filter(
+        kind=Kind.DOCTOR_INVITED,
+        locum_link=link,
+        state=NotificationOutbox.State.PENDING,
+    ).update(state=NotificationOutbox.State.SKIPPED)
+    return queue_notification(
+        Kind.DOCTOR_INVITED,
+        None,
+        link.doctor_id,
+        actor_id,
+        dedupe_suffix=timezone.now().isoformat(),
+        locum_link=link,
+    )
+
+
+def queue_transfer_requested(transfer, actor_id):
+    """Tell the destination hospital's team someone asks to join them."""
+    staff_ids = User.objects.filter(
+        role=User.Role.STAFF, hospital_id=transfer.to_hospital_id
+    ).values_list("pk", flat=True)
+    return [
+        queue_notification(
+            Kind.TRANSFER_REQUESTED,
+            None,
+            staff_id,
+            actor_id,
+            transfer_request=transfer,
+        )
+        for staff_id in staff_ids
+    ]
+
+
+def queue_transfer_decision(transfer, actor_id):
+    """Tell the requesting user whether their hospital change was approved."""
+    kind = (
+        Kind.TRANSFER_APPROVED
+        if transfer.state == HospitalTransferRequest.State.APPROVED
+        else Kind.TRANSFER_REJECTED
+    )
+    return queue_notification(kind, None, transfer.user_id, actor_id, transfer_request=transfer)
 
 
 def _recipient_still_authorized(row):
@@ -232,6 +296,56 @@ def _recipient_still_authorized(row):
             if current_doctor_id == recipient.pk:
                 # Reassigned back to this doctor; the notice is stale.
                 return None
+        return recipient
+    if row.kind == Kind.DOCTOR_INVITED:
+        # Only while this invitation is still awaiting the doctor: once
+        # accepted, declined or revoked the email would be stale.
+        link = LocumLink.objects.select_related("hospital").filter(pk=row.locum_link_id).first()
+        if (
+            not link
+            or link.state != LocumLink.State.PENDING
+            or link.doctor_id != recipient.pk
+            or not link.hospital.is_approved
+            or recipient.role != User.Role.DOCTOR
+            or recipient.hospital_id is not None
+            or not recipient.verification_current()
+        ):
+            return None
+        return recipient
+    if row.kind in (
+        Kind.TRANSFER_REQUESTED,
+        Kind.TRANSFER_APPROVED,
+        Kind.TRANSFER_REJECTED,
+    ):
+        transfer = (
+            HospitalTransferRequest.objects.select_related("to_hospital", "user")
+            .filter(pk=row.transfer_request_id)
+            .first()
+        )
+        if not transfer or not transfer.to_hospital.is_approved:
+            return None
+        if row.kind == Kind.TRANSFER_REQUESTED:
+            # Destination team only, and only while still undecided.
+            if transfer.state != HospitalTransferRequest.State.PENDING:
+                return None
+            if (
+                recipient.role != User.Role.STAFF
+                or recipient.hospital_id != transfer.to_hospital_id
+            ):
+                return None
+            return recipient
+        # Decision notices go to the mover, matching the recorded outcome.
+        expected = (
+            HospitalTransferRequest.State.APPROVED
+            if row.kind == Kind.TRANSFER_APPROVED
+            else HospitalTransferRequest.State.REJECTED
+        )
+        if transfer.state != expected or recipient.pk != transfer.user_id:
+            return None
+        if row.kind == Kind.TRANSFER_APPROVED and (
+            recipient.hospital_id != transfer.to_hospital_id
+        ):
+            return None
         return recipient
     case = Case.objects.select_related("hospital").filter(pk=row.case_id).first()
     if not case or not case.hospital.is_approved:
@@ -343,7 +457,62 @@ def _recipient_still_authorized(row):
     return None
 
 
+def _account_email_content(row):
+    """Invitation/transfer emails: hospital and people only, no patients."""
+    opt_out = "\n\nYou can turn these notifications off under Account security after signing in."
+    if row.kind == Kind.DOCTOR_INVITED:
+        link = LocumLink.objects.select_related("hospital").get(pk=row.locum_link_id)
+        subject = f"Care Bridge: {link.hospital.name} invites you to connect"
+        body = (
+            f"{link.hospital.name} has invited you to connect with them "
+            "on Care Bridge, so their team can send you cases and consult "
+            "with you when you are not on site.\n\n"
+            "Sign in to Care Bridge and open Hospitals to accept or "
+            f"decline the invitation:\n{settings.SITE_URL}{reverse('accounts:links')}"
+            f"{opt_out}"
+        )
+        return subject, body
+    transfer = HospitalTransferRequest.objects.select_related("to_hospital", "user").get(
+        pk=row.transfer_request_id
+    )
+    hospital_name = transfer.to_hospital.name
+    if row.kind == Kind.TRANSFER_REQUESTED:
+        mover = transfer.user
+        name = mover.first_name or "A care worker"
+        subject = f"Care Bridge: hospital change request for {hospital_name}"
+        body = (
+            f"{name} ({mover.get_role_display()}) has asked to change "
+            f"their hospital to {hospital_name} on Care Bridge.\n\n"
+            "Sign in and open Care team to approve or not approve the "
+            f"move:\n{settings.SITE_URL}{reverse('accounts:care-team')}"
+            f"{opt_out}"
+        )
+        return subject, body
+    if row.kind == Kind.TRANSFER_APPROVED:
+        subject = f"Care Bridge: your move to {hospital_name} is approved"
+        line = f"Your hospital change is approved. You are now with {hospital_name} on Care Bridge."
+    else:
+        subject = "Care Bridge: your hospital change was not approved"
+        line = (
+            f"Your request to change to {hospital_name} was not approved. "
+            "You remain with your current hospital. You can ask again "
+            "from Account security."
+        )
+    body = (
+        f"{line}\n\nSign in to Care Bridge:\n"
+        f"{settings.SITE_URL}{reverse('care:case-list')}{opt_out}"
+    )
+    return subject, body
+
+
 def _email_content(row):
+    if row.kind in (
+        Kind.DOCTOR_INVITED,
+        Kind.TRANSFER_REQUESTED,
+        Kind.TRANSFER_APPROVED,
+        Kind.TRANSFER_REJECTED,
+    ):
+        return _account_email_content(row)
     subject, line, target = CONTENT[row.kind]
     if row.kind in _URGENCY_IN_EMAIL_KINDS and row.case_id:
         urgency = Case.objects.filter(pk=row.case_id).values_list("urgency", flat=True).first()

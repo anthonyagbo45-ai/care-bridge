@@ -2,6 +2,15 @@
 {% block title %}Your care team{% endblock %}
 {% block content %}
 <div class="page-heading"><span class="eyebrow">{{ user.hospital.name }}</span><h1>Your care team</h1><p>Nurses and community health workers (CHOs and CHEWs) with named accounts at your hospital or facility. Only verified care workers with current registration can send cases or message doctors.</p></div>
+{% if incoming_transfers %}
+<section class="card" aria-labelledby="transfer-heading"><div class="card-heading"><h2 id="transfer-heading">People asking to join {{ user.hospital.name }}</h2></div>
+<p class="muted">These care workers asked to change to your hospital. Approve only if they now work with you. The admin can also approve.</p>
+<div class="connection-list">{% for transfer in incoming_transfers %}<article class="connection-row"><div><h3>{{ transfer.user.get_full_name|default:transfer.user.email }}</h3><p class="muted small">{{ transfer.user.get_role_display }} · {{ transfer.user.email }}{% if transfer.user.registration_number %} · {{ transfer.user.registration_body }} {{ transfer.user.registration_number }}{% endif %}</p>
+<p class="muted small">Moving from {% if transfer.from_hospital %}{{ transfer.from_hospital.name }}{% else %}no hospital yet{% endif %} · asked {{ transfer.requested_at|date:'j M Y' }}</p>
+{% if transfer.user.registration_verified %}<span class="status status-active">Registration verified{% if transfer.user.registration_expires_at %} · expires {{ transfer.user.registration_expires_at|date:'j M Y' }}{% endif %}</span>{% elif transfer.user.role != 'STAFF' %}<span class="status status-pending">Awaiting owner verification</span>{% endif %}
+</div><div class="row-actions"><form action="{% url 'accounts:hospital-transfer-decide' transfer.id 'approve' %}" method="post">{% csrf_token %}<button class="button button-primary" type="submit">Approve move</button></form><form action="{% url 'accounts:hospital-transfer-decide' transfer.id 'reject' %}" method="post">{% csrf_token %}<button class="button button-quiet" type="submit">Not approve</button></form></div></article>{% endfor %}</div>
+</section>
+{% endif %}
 <section class="card" aria-labelledby="care-team-heading"><div class="card-heading"><h2 id="care-team-heading">Care worker accounts</h2></div>
 <div class="connection-list">{% for worker in workers %}<article class="connection-row"><div><h3>{{ worker.get_full_name|default:worker.email }}</h3><p class="muted small">{{ worker.get_role_display }} · {{ worker.email }}{% if worker.registration_number %} · {{ worker.registration_body }} {{ worker.registration_number }}{% endif %}</p>
 {% if not worker.is_active %}<span class="status status-revoked">Deactivated</span>{% elif worker.registration_expired %}<span class="status status-declined">Registration verification expired</span>{% elif worker.registration_verified %}<span class="status status-active">Verified{% if worker.registration_expires_at %} · expires {{ worker.registration_expires_at|date:'j M Y' }}{% endif %}</span>{% else %}<span class="status status-pending">Awaiting owner verification</span>{% endif %}
