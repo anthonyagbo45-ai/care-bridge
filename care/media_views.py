@@ -8,7 +8,7 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
-from . import documents, media
+from . import documents, media, translation
 from .services import authorized_case
 from .views import private_view
 
@@ -89,6 +89,8 @@ def video(request, case_id):
                 "video_available": available,
                 "is_doctor": user.role == "DOCTOR",
                 "active_video": media.active_session(case),
+                "translation_configured": translation.configured(),
+                "translation_languages": translation.LANGUAGES,
             },
         )
 
@@ -130,3 +132,27 @@ def video_end(request, case_id):
 @require_GET
 def video_status(request, case_id):
     return _json_call(media.session_status, request, case_id)
+
+
+@private_view
+@login_required
+@require_POST
+def video_translate(request, case_id):
+    """One microphone chunk in, English caption JSON out; nothing is stored."""
+    upload = request.FILES.get("audio")
+    if upload is None:
+        return JsonResponse({"error": "No audio was received."}, status=400)
+    # Read at most one byte past the limit so oversize is rejected without
+    # buffering an unbounded upload.
+    audio = upload.read(translation.MAX_AUDIO_BYTES + 1)
+    try:
+        result = translation.translate_chunk(
+            request.user.pk,
+            case_id,
+            audio,
+            upload.content_type,
+            request.POST.get("language", "auto"),
+        )
+    except translation.TranslationError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+    return JsonResponse(result)

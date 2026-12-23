@@ -33,8 +33,8 @@ class RegistrationForm(forms.Form):
     hospital = forms.ModelChoiceField(
         queryset=Hospital.objects.none(),
         required=False,
-        label="Your hospital",
-        help_text="Nurses: choose the approved hospital you work at.",
+        label="Your hospital or facility",
+        help_text="Nurses, CHOs and CHEWs: choose the approved hospital or facility you work at.",
     )
     registration_number = forms.CharField(
         max_length=100,
@@ -42,8 +42,21 @@ class RegistrationForm(forms.Form):
         label="Professional registration number",
         help_text=(
             "Doctors: your medical registration number. "
-            "Nurses: your NMCN registration number. The owner verifies it."
+            "Nurses: your NMCN registration number. "
+            "CHOs and CHEWs: your CHPRBN registration number. The owner verifies it."
         ),
+    )
+    specialty = forms.ChoiceField(
+        choices=[("", "Choose your field / specialty")] + list(User.Specialty.choices),
+        required=False,
+        label="Field / specialty (doctors)",
+        help_text="Doctors: choose the field or specialty you practise in.",
+    )
+    specialty_detail = forms.CharField(
+        max_length=120,
+        required=False,
+        label="Your specialty (if Other)",
+        help_text="Doctors who chose Other: describe your field or specialty.",
     )
     password1 = forms.CharField(
         label="Password",
@@ -55,7 +68,7 @@ class RegistrationForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Nurses join an already-approved hospital; they never create one.
+        # Bedside care workers join an approved facility; they never create one.
         self.fields["hospital"].queryset = Hospital.objects.filter(is_approved=True).order_by(
             "name"
         )
@@ -68,13 +81,22 @@ class RegistrationForm(forms.Form):
         role = data.get("role")
         if role == User.Role.STAFF and not data.get("hospital_name"):
             self.add_error("hospital_name", "Enter your hospital name.")
-        if role == User.Role.DOCTOR and not data.get("registration_number"):
-            self.add_error("registration_number", "Enter your medical registration number.")
-        if role == User.Role.NURSE:
-            if not data.get("hospital"):
-                self.add_error("hospital", "Choose the approved hospital you work at.")
+        if role == User.Role.DOCTOR:
             if not data.get("registration_number"):
-                self.add_error("registration_number", "Enter your NMCN registration number.")
+                self.add_error("registration_number", "Enter your medical registration number.")
+            if not data.get("specialty"):
+                self.add_error("specialty", "Choose your field or specialty.")
+            elif (
+                data["specialty"] == User.Specialty.OTHER
+                and not data.get("specialty_detail", "").strip()
+            ):
+                self.add_error("specialty_detail", "Describe your field or specialty.")
+        if role in User.BEDSIDE_ROLES:
+            if not data.get("hospital"):
+                self.add_error("hospital", "Choose the approved hospital or facility you work at.")
+            if not data.get("registration_number"):
+                body = "NMCN" if role == User.Role.NURSE else "CHPRBN"
+                self.add_error("registration_number", f"Enter your {body} registration number.")
         if data.get("password1") and data.get("password2"):
             if data["password1"] != data["password2"]:
                 self.add_error("password2", "The passwords do not match.")
@@ -95,8 +117,9 @@ class RegistrationForm(forms.Form):
         hospital = None
         if data["role"] == User.Role.STAFF:
             hospital = Hospital.objects.create(name=data["hospital_name"])
-        elif data["role"] == User.Role.NURSE:
+        elif data["role"] in User.BEDSIDE_ROLES:
             hospital = data["hospital"]
+        is_doctor = data["role"] == User.Role.DOCTOR
         return User.objects.create_user(
             email=data["email"],
             password=data["password1"],
@@ -104,15 +127,17 @@ class RegistrationForm(forms.Form):
             role=data["role"],
             hospital=hospital,
             registration_number=data["registration_number"]
-            if data["role"] in (User.Role.DOCTOR, User.Role.NURSE)
+            if data["role"] == User.Role.DOCTOR or data["role"] in User.BEDSIDE_ROLES
             else "",
+            specialty=data.get("specialty", "") if is_doctor else "",
+            specialty_detail=data.get("specialty_detail", "").strip() if is_doctor else "",
         )
 
 
 class InviteDoctorForm(forms.Form):
     doctor_email = forms.EmailField(
         label="Doctor's exact email address",
-        help_text="Use the address of your already hired, verified locum doctor.",
+        help_text="Use the address of your already hired, verified doctor.",
     )
 
 
@@ -168,6 +193,27 @@ class AdminUserChangeForm(UserChangeForm):
                     "nurse_verification_expires_at",
                     "Verification expiry must be in the future for a verified nurse. "
                     "Re-verify the registration, or untick nurse verified.",
+                )
+        if data.get("chw_verified"):
+            if not data.get("registration_number", "").strip():
+                self.add_error(
+                    "registration_number", "Record the CHO/CHEW's CHPRBN registration number."
+                )
+            if not data.get("verification_reference", "").strip():
+                self.add_error(
+                    "verification_reference", "Record your independent verification reference."
+                )
+            expires_at = data.get("chw_verification_expires_at")
+            if not expires_at:
+                self.add_error(
+                    "chw_verification_expires_at",
+                    "Record when this registration verification expires and must be re-checked.",
+                )
+            elif expires_at <= timezone.now():
+                self.add_error(
+                    "chw_verification_expires_at",
+                    "Verification expiry must be in the future for a verified CHO/CHEW. "
+                    "Re-verify the registration, or untick CHW verified.",
                 )
         return data
 
@@ -374,4 +420,28 @@ class OnCallWindowForm(forms.Form):
                 ).exists()
             ):
                 self.add_error(None, "You already have that exact on-call window.")
+        return data
+
+
+class SpecialtyForm(forms.Form):
+    """A doctor sets or updates their field/specialty."""
+
+    specialty = forms.ChoiceField(
+        choices=[("", "Choose your field / specialty")] + list(User.Specialty.choices),
+        label="Field / specialty",
+    )
+    specialty_detail = forms.CharField(
+        max_length=120,
+        required=False,
+        label="Your specialty (if Other)",
+        help_text="Only needed when you choose Other.",
+    )
+
+    def clean(self):
+        data = super().clean()
+        if (
+            data.get("specialty") == User.Specialty.OTHER
+            and not data.get("specialty_detail", "").strip()
+        ):
+            self.add_error("specialty_detail", "Describe your field or specialty.")
         return data

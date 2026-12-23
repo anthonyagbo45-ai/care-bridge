@@ -48,4 +48,16 @@
     </div>
   </form>
 </section>
+{% if specialty_form %}
+<section class="card form-card form-page">
+  <span class="eyebrow">YOUR SPECIALTY</span>
+  <h2>Field / specialty</h2>
+  {% if account.specialty_label %}<p>Your specialty is shown to hospitals as <strong>{{ account.specialty_label }}</strong>.</p>{% else %}<p><strong>You have not set your specialty yet.</strong> Hospitals choose doctors by field and specialty, so please add yours.</p>{% endif %}
+  <form method="post" action="{% url 'accounts:specialty-update' %}" class="stack-form">
+    {% csrf_token %}
+    {% for field in specialty_form %}<div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="help-text">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endfor %}
+    <div class="button-row"><button class="button button-primary" type="submit">Save specialty</button></div>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

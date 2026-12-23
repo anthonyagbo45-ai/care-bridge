@@ -12,6 +12,8 @@ from .services import CASE_FIELDS, RESPONSE_FIELDS
 class DoctorChoiceField(forms.ModelChoiceField):
     def label_from_instance(self, user):
         name = user.get_full_name() or user.email
+        if user.specialty_label:
+            name = f"{name} · {user.specialty_label}"
         if user.registration_number:
             name = f"{name} · {user.registration_number}"
         effective = getattr(user, "effective_availability", None) or effective_availability(user)
@@ -19,7 +21,7 @@ class DoctorChoiceField(forms.ModelChoiceField):
         return name
 
 
-def eligible_doctors(user, exclude_id=None):
+def eligible_doctors(user, exclude_id=None, specialty=None):
     """Linked, verified, licence-current doctors for this hospital."""
     if user.role not in User.HOSPITAL_ROLES or not user.hospital_id:
         return User.objects.none()
@@ -42,39 +44,59 @@ def eligible_doctors(user, exclude_id=None):
     )
     if exclude_id is not None:
         queryset = queryset.exclude(pk=exclude_id)
+    if specialty:
+        queryset = queryset.filter(specialty=specialty)
     return queryset
 
 
-def eligible_nurses(user):
-    """Verified, registration-current nurses of this hospital."""
+def eligible_bedside_workers(user):
+    """Verified, registration-current nurses/CHOs/CHEWs of this facility."""
     if user.role != User.Role.STAFF or not user.hospital_id:
         return User.objects.none()
     return User.objects.filter(
-        Q(nurse_verification_expires_at__isnull=True)
-        | Q(nurse_verification_expires_at__gt=timezone.now()),
-        role=User.Role.NURSE,
+        (
+            Q(role=User.Role.NURSE, nurse_verified=True)
+            & (
+                Q(nurse_verification_expires_at__isnull=True)
+                | Q(nurse_verification_expires_at__gt=timezone.now())
+            )
+        )
+        | (
+            Q(role__in=User.COMMUNITY_HEALTH_ROLES, chw_verified=True)
+            & (
+                Q(chw_verification_expires_at__isnull=True)
+                | Q(chw_verification_expires_at__gt=timezone.now())
+            )
+        ),
         hospital_id=user.hospital_id,
         is_active=True,
-        nurse_verified=True,
         email_verified_at__isnull=False,
     ).order_by("first_name", "email")
 
 
+def eligible_nurses(user):
+    """Backward-compatible alias for eligible_bedside_workers."""
+    return eligible_bedside_workers(user)
+
+
 class NurseChoiceField(forms.ModelChoiceField):
+    """Bedside care worker picker (nurse, CHO or CHEW)."""
+
     def label_from_instance(self, user):
         name = user.get_full_name() or user.email
-        return f"{name} · Nurse" + (
-            f" · {user.registration_number}" if user.registration_number else ""
-        )
+        label = f"{name} · {user.get_role_display()}"
+        if user.registration_number:
+            label += f" · {user.registration_body} {user.registration_number}"
+        return label
 
 
 class CaseForm(forms.ModelForm):
-    doctor = DoctorChoiceField(queryset=User.objects.none(), label="Hired locum doctor")
+    doctor = DoctorChoiceField(queryset=User.objects.none(), label="Doctor")
     bedside_nurse = NurseChoiceField(
         queryset=User.objects.none(),
         required=False,
-        label="Bedside nurse (optional)",
-        help_text="The nurse with the patient who will communicate with the doctor.",
+        label="Bedside care worker (optional)",
+        help_text=("The nurse, CHO or CHEW with the patient who will communicate with the doctor."),
     )
     consent_confirmed = forms.BooleanField(
         label=(
@@ -112,7 +134,7 @@ class CaseForm(forms.ModelForm):
             "spo2_percent": "Oxygen saturation (%)",
         }
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, specialty=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["urgency"].initial = Case.Urgency.ROUTINE
         # Optional for backward-compatible submissions; defaults to Routine.
@@ -125,11 +147,11 @@ class CaseForm(forms.ModelForm):
         )
         self.doctor_availability = {}
         if user.role in User.HOSPITAL_ROLES and user.hospital_id:
-            self.fields["doctor"].queryset = eligible_doctors(user)
+            self.fields["doctor"].queryset = eligible_doctors(user, specialty=specialty)
             if user.role == User.Role.STAFF:
-                self.fields["bedside_nurse"].queryset = eligible_nurses(user)
+                self.fields["bedside_nurse"].queryset = eligible_bedside_workers(user)
             else:
-                # A nurse sending a case is the bedside nurse themselves.
+                # A bedside worker sending a case is the bedside worker.
                 del self.fields["bedside_nurse"]
             # For the off-duty acknowledgement / busy warning in the
             # template. The service re-checks at submit time regardless.

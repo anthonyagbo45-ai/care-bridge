@@ -46,6 +46,13 @@ urlpatterns = [
     path("links/", views.links, name="links"),
     path("links/invite/", views.link_invite, name="link-invite"),
     path("links/<uuid:link_id>/<slug:action>/", views.link_action, name="link-action"),
+    path("care-team/", views.care_team, name="care-team"),
+    path(
+        "care-team/<int:worker_id>/<slug:action>/",
+        views.care_worker_action,
+        name="care-worker-action",
+    ),
     path("nurses/", views.nurses, name="nurses"),
     path("nurses/<int:nurse_id>/<slug:action>/", views.nurse_action, name="nurse-action"),
+    path("security/specialty/", views.specialty_update, name="specialty-update"),
 ]

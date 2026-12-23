@@ -21,7 +21,13 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import MfaCodeForm, MfaDisableForm, MfaEnrollConfirmForm, PasswordConfirmForm
+from .forms import (
+    MfaCodeForm,
+    MfaDisableForm,
+    MfaEnrollConfirmForm,
+    PasswordConfirmForm,
+    SpecialtyForm,
+)
 from .mfa import (
     ENROLLMENT_TTL_SECONDS,
     MfaUnavailable,
@@ -61,7 +67,7 @@ def safe_next(request, value):
 
 
 def _default_url(user):
-    return reverse("care:case-list")
+    return reverse("care:dashboard")
 
 
 def _fresh_user(request):
@@ -86,6 +92,11 @@ def security(request):
             "mfa_enabled": user.mfa_enabled,
             "mfa_required": getattr(settings, "MFA_REQUIRED", False),
             "mfa_key_configured": mfa_key_configured(),
+            "specialty_form": SpecialtyForm(
+                initial={"specialty": user.specialty, "specialty_detail": user.specialty_detail}
+            )
+            if user.role == User.Role.DOCTOR
+            else None,
             "recovery_remaining": user.mfa_recovery_codes.filter(used_at__isnull=True).count()
             if user.mfa_enabled
             else 0,

@@ -110,6 +110,8 @@ ATTENTION_STATUSES = {
     # Corrections return a case to RESPONDED, so they are included here.
     User.Role.STAFF: (Case.Status.RESPONDED,),
     User.Role.NURSE: (Case.Status.RESPONDED,),
+    User.Role.CHO: (Case.Status.RESPONDED,),
+    User.Role.CHEW: (Case.Status.RESPONDED,),
 }
 
 
@@ -338,7 +340,7 @@ def case_list(request):
                 "page_obj": page,
                 "total_count": total_count,
                 "is_staff_user": user.role == User.Role.STAFF,
-                "is_nurse": user.role == User.Role.NURSE,
+                "is_nurse": user.role in User.BEDSIDE_ROLES,
                 "is_doctor": user.role == User.Role.DOCTOR,
                 "updates_revision": revision,
                 **filter_context,
@@ -397,16 +399,31 @@ def case_create(request):
     with authorized_list(request.user.pk) as (user, _cases):
         if user.role not in User.HOSPITAL_ROLES:
             raise PermissionDenied
-        form = CaseForm(request.POST if request.method == "POST" else None, user=user)
+        specialty = request.GET.get("specialty", "")
+        if specialty not in User.Specialty.values:
+            specialty = ""
+        form = CaseForm(
+            request.POST if request.method == "POST" else None,
+            user=user,
+            specialty=specialty or None,
+        )
         if request.method == "POST" and form.is_valid():
             try:
                 case = create_case(user.pk, form.cleaned_data)
             except ValidationError as error:
                 _form_errors(form, error)
             else:
-                messages.success(request, "Case sent to your hired locum doctor.")
+                messages.success(request, "Case sent to the doctor.")
                 return redirect("care:case-detail", case_id=case.pk)
-        return render(request, "care/case_form.html", {"form": form})
+        return render(
+            request,
+            "care/case_form.html",
+            {
+                "form": form,
+                "specialty_choices": User.Specialty.choices,
+                "selected_specialty": specialty,
+            },
+        )
 
 
 def _render_detail(
@@ -435,7 +452,7 @@ def _render_detail(
         )
         doctor = user.role == User.Role.DOCTOR
         staff = user.role == User.Role.STAFF
-        nurse = user.role == User.Role.NURSE
+        nurse = user.role in User.BEDSIDE_ROLES
         hospital_side = user.role in User.HOSPITAL_ROLES
         in_review = case.status == Case.Status.IN_REVIEW
         response = Response.objects.filter(case=case).select_related("doctor").first()
@@ -653,3 +670,145 @@ def case_message(request, case_id):
             messages.success(request, "Message sent.")
             return redirect("care:case-detail", case_id=case_id)
     return _render_detail(request, case_id, message_form=form, status=400)
+
+
+def _verification_status(user):
+    if user.role == User.Role.DOCTOR:
+        if user.verification_current():
+            text = "Licence verified"
+            if user.doctor_verification_expires_at:
+                text += f" · expires {user.doctor_verification_expires_at:%d %b %Y}"
+            return text
+        if user.verification_expired:
+            return "Licence verification expired — re-verification required"
+        return "Awaiting owner licence verification"
+    if user.role in User.BEDSIDE_ROLES:
+        if user.registration_current():
+            text = f"{user.registration_body} registration verified"
+            if user.registration_expires_at:
+                text += f" · expires {user.registration_expires_at:%d %b %Y}"
+            return text
+        if user.registration_expired:
+            return f"{user.registration_body} verification expired — re-verification required"
+        return f"Awaiting owner {user.registration_body} verification"
+    if user.hospital_id:
+        return "Hospital approved" if user.hospital.is_approved else "Hospital awaiting approval"
+    return ""
+
+
+@private_view
+@require_GET
+def dashboard(request):
+    """Role dashboard landing page; every count uses authorized scope."""
+    from django.db.models import Count
+
+    from .models import CaseMessage
+
+    user = User.objects.select_related("hospital").filter(pk=request.user.pk).first()
+    if not user or not user.is_active or not user.email_verified_at:
+        raise PermissionDenied
+    context = {
+        "user": user,
+        "role_title": f"{user.get_role_display()} dashboard",
+        "verification_status": _verification_status(user),
+        "eligible": eligible(user),
+        "status_counts": [],
+        "urgency_counts": [],
+        "recent_cases": [],
+        "recent_messages": [],
+        "attention_count": 0,
+        "overdue_count": 0,
+        "awaiting_ack_count": 0,
+        "awaiting_response_count": 0,
+        "availability": None,
+        "chews": [],
+        "chew_case_counts": [],
+        "team_counts": [],
+        "doctor_specialty_counts": [],
+    }
+    if not context["eligible"]:
+        return render(request, "care/dashboard.html", context)
+    with authorized_list(user.pk) as (actor, cases):
+        context["user"] = actor
+        by_status = {
+            row["status"]: row["n"] for row in cases.values("status").annotate(n=Count("id"))
+        }
+        context["status_counts"] = [
+            (label, by_status.get(value, 0)) for value, label in Case.Status.choices
+        ]
+        by_urgency = {
+            row["urgency"]: row["n"]
+            for row in cases.filter(status__in=(Case.Status.PENDING, Case.Status.IN_REVIEW))
+            .values("urgency")
+            .annotate(n=Count("id"))
+        }
+        context["urgency_counts"] = [
+            (label, by_urgency.get(value, 0)) for value, label in Case.Urgency.choices
+        ]
+        context["attention_count"] = cases.filter(status__in=ATTENTION_STATUSES[actor.role]).count()
+        context["awaiting_ack_count"] = by_status.get(Case.Status.RESPONDED, 0)
+        context["awaiting_response_count"] = by_status.get(Case.Status.PENDING, 0) + by_status.get(
+            Case.Status.IN_REVIEW, 0
+        )
+        waiting = list(cases.filter(status__in=(Case.Status.PENDING, Case.Status.IN_REVIEW))[:200])
+        context["overdue_count"] = sum(
+            1 for case in attach_urgency_info(waiting) if case.urgency_info.overdue
+        )
+        context["recent_cases"] = attach_urgency_info(list(cases[:5]))
+        context["recent_messages"] = list(
+            CaseMessage.objects.filter(case__in=cases)
+            .exclude(author=actor)
+            .select_related("case", "author")
+            .order_by("-created_at")[:5]
+        )
+        if actor.role == User.Role.DOCTOR:
+            context["availability"] = availability_for_doctor_id(actor.pk)
+        if actor.role == User.Role.CHO:
+            # Supervision is aggregate-only by design: a CHO sees the CHEW
+            # roster at their facility and case counts by status, never
+            # patient details or case access for CHEWs' cases.
+            context["chews"] = list(
+                User.objects.filter(role=User.Role.CHEW, hospital_id=actor.hospital_id).order_by(
+                    "first_name", "email"
+                )
+            )
+            chew_counts = {
+                row["status"]: row["n"]
+                for row in Case.objects.filter(
+                    hospital_id=actor.hospital_id, created_by__role=User.Role.CHEW
+                )
+                .values("status")
+                .annotate(n=Count("id"))
+            }
+            context["chew_case_counts"] = [
+                (label, chew_counts.get(value, 0)) for value, label in Case.Status.choices
+            ]
+        if actor.role == User.Role.STAFF:
+            team = {
+                row["role"]: row["n"]
+                for row in User.objects.filter(
+                    hospital_id=actor.hospital_id, role__in=User.BEDSIDE_ROLES
+                )
+                .values("role")
+                .annotate(n=Count("id"))
+            }
+            context["team_counts"] = [
+                (User.Role(role).label, team.get(role, 0)) for role in User.BEDSIDE_ROLES
+            ]
+            context["doctor_specialty_counts"] = [
+                (
+                    User.Specialty(row["doctor__specialty"]).label
+                    if row["doctor__specialty"]
+                    else "Specialty not set",
+                    row["n"],
+                )
+                for row in LocumLink.objects.filter(
+                    hospital_id=actor.hospital_id,
+                    state=LocumLink.State.ACTIVE,
+                    accepted_at__isnull=False,
+                )
+                .values("doctor__specialty")
+                .annotate(n=Count("id"))
+                .order_by("doctor__specialty")
+            ]
+        return render(request, "care/dashboard.html", context)

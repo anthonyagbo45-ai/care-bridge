@@ -167,9 +167,11 @@ class ConsultationTests(TestCase):
                 (CaseEvent.Event.ACKNOWLEDGED, self.staff.pk),
             ],
         )
+        # Audit schema stays minimal: "detail" is a non-clinical qualifier
+        # only (e.g. translation language code), never clinical content.
         self.assertEqual(
             {field.name for field in CaseEvent._meta.fields},
-            {"id", "case", "actor", "event", "created_at"},
+            {"id", "case", "actor", "event", "detail", "created_at"},
         )
 
     def test_hospital_cannot_inject_another_hospital_or_workflow_fields(self):

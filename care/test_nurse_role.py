@@ -337,7 +337,7 @@ class CaseMessageTests(NurseFixture):
         self.assertEqual(response.status_code, 302)
         detail = self.client.get(reverse("care:case-detail", args=[case.pk]))
         self.assertContains(detail, "Observations updated.")
-        self.assertContains(detail, "Bedside nurse")
+        self.assertContains(detail, "Bedside care worker")
         self.assertContains(detail, "NMCN-1001")
 
     def test_expired_nurse_cannot_message(self):

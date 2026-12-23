@@ -98,8 +98,11 @@ class MediaTests(TestCase):
         self.assertEqual(claims["video"]["room"], session.room_name)
         self.assertLessEqual(claims["exp"] - claims["nbf"], 60)
         self.assertTrue(claims["video"]["roomJoin"])
-        for grant in ("roomCreate", "roomAdmin", "roomRecord", "canPublishData"):
+        for grant in ("roomCreate", "roomAdmin", "roomRecord"):
             self.assertFalse(claims["video"][grant])
+        # Data channel is enabled only to relay live-translation captions
+        # between the two participants in the capped room.
+        self.assertTrue(claims["video"]["canPublishData"])
         self.assertNotIn(self.case.patient_name, str(claims))
         self.assertNotIn(self.staff.email, str(claims))
         self.assertNotEqual(

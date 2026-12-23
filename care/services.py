@@ -56,8 +56,8 @@ def _actor(user_id):
     if user.role == User.Role.DOCTOR:
         if not user.verification_current() or user.hospital_id:
             raise PermissionDenied
-    elif user.role == User.Role.NURSE:
-        if not user.hospital_id or not user.nurse_verification_current():
+    elif user.role in User.BEDSIDE_ROLES:
+        if not user.hospital_id or not user.registration_current():
             raise PermissionDenied
     elif user.role != User.Role.STAFF or not user.hospital_id:
         raise PermissionDenied
@@ -107,12 +107,14 @@ def require_case(user_id, case_id, write=False):
         raise PermissionDenied
     if user.role == User.Role.STAFF and user.hospital_id != scope["hospital_id"]:
         raise PermissionDenied
-    if user.role == User.Role.NURSE and (
+    if user.role in User.BEDSIDE_ROLES and (
         user.hospital_id != scope["hospital_id"]
         or user.pk not in (scope["created_by_id"], scope["bedside_nurse_id"])
     ):
-        # Least privilege: a nurse sees only cases they sent or are the
-        # named bedside nurse for, never the hospital's whole inbox.
+        # Least privilege: a bedside care worker (nurse/CHO/CHEW) sees only
+        # cases they sent or are the named bedside worker for, never the
+        # facility's whole inbox. CHO supervision is aggregate-only (see
+        # the CHO dashboard) and grants no patient-case access.
         raise PermissionDenied
     if user.role == User.Role.DOCTOR and user.pk != scope["doctor_id"]:
         raise PermissionDenied
@@ -163,7 +165,7 @@ def authorized_list(user_id):
         if user.role == User.Role.STAFF:
             hospital = _hospital(user.hospital_id)
             cases = Case.objects.filter(hospital=hospital)
-        elif user.role == User.Role.NURSE:
+        elif user.role in User.BEDSIDE_ROLES:
             hospital = _hospital(user.hospital_id)
             cases = Case.objects.filter(hospital=hospital).filter(
                 Q(created_by=user) | Q(bedside_nurse=user)
@@ -191,23 +193,34 @@ def create_case(user_id, data):
         if user.role not in User.HOSPITAL_ROLES:
             raise PermissionDenied
         hospital = _hospital(user.hospital_id)
-        # Bedside nurse: the sending nurse themselves, or a verified
-        # nurse of this hospital named by hospital staff.
+        # Bedside care worker (stored in the legacy ``bedside_nurse``
+        # field): the sending nurse/CHO/CHEW themselves, or a verified
+        # bedside worker of this facility named by hospital staff.
         bedside_nurse = None
-        if user.role == User.Role.NURSE:
+        if user.role in User.BEDSIDE_ROLES:
             bedside_nurse = user
         elif data.get("bedside_nurse"):
-            selected_nurse = data["bedside_nurse"]
-            nurse_id = getattr(selected_nurse, "pk", selected_nurse)
+            selected_worker = data["bedside_nurse"]
+            worker_id = getattr(selected_worker, "pk", selected_worker)
             bedside_nurse = User.objects.filter(
-                Q(nurse_verification_expires_at__isnull=True)
-                | Q(nurse_verification_expires_at__gt=timezone.now()),
-                pk=nurse_id,
-                role=User.Role.NURSE,
+                (
+                    Q(role=User.Role.NURSE, nurse_verified=True)
+                    & (
+                        Q(nurse_verification_expires_at__isnull=True)
+                        | Q(nurse_verification_expires_at__gt=timezone.now())
+                    )
+                )
+                | (
+                    Q(role__in=User.COMMUNITY_HEALTH_ROLES, chw_verified=True)
+                    & (
+                        Q(chw_verification_expires_at__isnull=True)
+                        | Q(chw_verification_expires_at__gt=timezone.now())
+                    )
+                ),
+                pk=worker_id,
                 hospital=hospital,
                 is_active=True,
                 email_verified_at__isnull=False,
-                nurse_verified=True,
             ).first()
             if not bedside_nurse:
                 raise PermissionDenied
@@ -654,8 +667,8 @@ def reassign_case(user_id, case_id, data):
 def send_message(user_id, case_id, body):
     """Append a message to the case thread and notify the other side.
 
-    Hospital side (bedside nurse / staff) messages notify the doctor;
-    doctor messages notify the case creator and the named bedside nurse.
+    Hospital side (bedside care worker / staff) messages notify the doctor;
+    doctor messages notify the case creator and the named bedside worker.
     Emails carry no message content or patient details. Messaging ends
     with consent withdrawal, cancellation or decline; the thread stays
     readable to the hospital as part of its record.

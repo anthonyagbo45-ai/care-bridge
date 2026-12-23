@@ -75,6 +75,7 @@ class RegistrationTests(AccountFixture):
             "email": "new@example.invalid",
             "role": "DOCTOR",
             "registration_number": "FICTIONAL-2",
+            "specialty": "GENERAL_PRACTICE",
             "password1": PASSWORD,
             "password2": PASSWORD,
         }
@@ -152,7 +153,7 @@ class RegistrationTests(AccountFixture):
             reverse("login"), {"username": user.email, "password": PASSWORD}
         )
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.url, reverse("care:case-list"))
+        self.assertEqual(response.url, reverse("care:dashboard"))
 
 
 class ActivationAndLoginTests(AccountFixture):

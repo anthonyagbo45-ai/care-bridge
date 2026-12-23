@@ -200,7 +200,7 @@ class EnrollmentTests(MfaFixture):
             self.client.post(reverse("logout"))
             cache.clear()
             response = self.login(self.client, self.doctor)
-            self.assertRedirects(response, reverse("care:case-list"))
+            self.assertRedirects(response, reverse("care:dashboard"))
 
 
 class ChallengeTests(MfaFixture):
@@ -227,7 +227,7 @@ class ChallengeTests(MfaFixture):
         # Challenge itself and sign-out remain reachable.
         self.assertEqual(self.client.get(reverse("accounts:mfa-challenge")).status_code, 200)
         ok = self.client.post(reverse("accounts:mfa-challenge"), {"code": code_at(secret)})
-        self.assertRedirects(ok, reverse("care:case-list"))
+        self.assertRedirects(ok, reverse("care:dashboard"))
         self.assertEqual(self.client.get(reverse("care:case-list")).status_code, 200)
 
     def test_wrong_expired_and_replayed_codes_rejected_drift_accepted(self):
@@ -322,7 +322,7 @@ class ChallengeTests(MfaFixture):
 
     def test_non_mfa_user_logs_in_normally_when_not_required(self):
         response = self.login(self.client, self.staff)
-        self.assertRedirects(response, reverse("care:case-list"))
+        self.assertRedirects(response, reverse("care:dashboard"))
         self.assertEqual(self.client.get(reverse("care:case-list")).status_code, 200)
 
 
@@ -480,7 +480,7 @@ class OwnerTests(MfaFixture):
         self.assertEqual(doctor_client.get(reverse("care:case-list")).status_code, 302)
         cache.clear()
         response = self.login(doctor_client, self.doctor)
-        self.assertRedirects(response, reverse("care:case-list"))
+        self.assertRedirects(response, reverse("care:dashboard"))
         self.enroll_via_ui(doctor_client, self.doctor)
         self.doctor.refresh_from_db()
         self.assertTrue(self.doctor.mfa_enabled)
@@ -522,5 +522,5 @@ class OwnerBootstrapTests(MfaFixture):
             reverse("login"),
             {"username": self.staff.email, "password": PASSWORD},
         )
-        self.assertRedirects(response, reverse("care:case-list"))
+        self.assertRedirects(response, reverse("care:dashboard"))
         self.assertEqual(self.client.get(reverse("care:case-list")).status_code, 200)

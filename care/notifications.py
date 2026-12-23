@@ -241,7 +241,7 @@ def _recipient_still_authorized(row):
         # consent not withdrawn.
         if recipient.hospital_id != case.hospital_id or recipient.pk != case.created_by_id:
             return None
-        if recipient.role == User.Role.NURSE and not recipient.nurse_verification_current():
+        if recipient.role in User.BEDSIDE_ROLES and not recipient.registration_current():
             return None
         if case.consent_withdrawn:
             return None
@@ -289,8 +289,8 @@ def _recipient_still_authorized(row):
     if row.kind in _STAFF_KINDS:
         if recipient.role not in User.HOSPITAL_ROLES or recipient.hospital_id != case.hospital_id:
             return None
-        if recipient.role == User.Role.NURSE and (
-            not recipient.nurse_verification_current()
+        if recipient.role in User.BEDSIDE_ROLES and (
+            not recipient.registration_current()
             or recipient.pk not in (case.created_by_id, case.bedside_nurse_id)
         ):
             return None
@@ -333,8 +333,8 @@ def _recipient_still_authorized(row):
             ).exists()
             return recipient if link_active else None
         if recipient.role in User.HOSPITAL_ROLES and recipient.hospital_id == case.hospital_id:
-            if recipient.role == User.Role.NURSE and (
-                not recipient.nurse_verification_current()
+            if recipient.role in User.BEDSIDE_ROLES and (
+                not recipient.registration_current()
                 or recipient.pk not in (case.created_by_id, case.bedside_nurse_id)
             ):
                 return None

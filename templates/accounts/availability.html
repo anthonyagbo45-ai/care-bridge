@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}My availability{% endblock %}
 {% block content %}
-<div class="page-heading"><span class="eyebrow">ON-CALL</span><h1>My availability</h1><p>Linked hospitals see your current status when they choose a doctor for a case. All times are Africa/Lagos time.</p></div>
+<div class="page-heading"><span class="eyebrow">ON-CALL</span><h1>My availability</h1>
+{% if user.specialty_label %}<p class="muted">{{ user.specialty_label }}</p>{% endif %}<p>Linked hospitals see your current status when they choose a doctor for a case. All times are Africa/Lagos time.</p></div>
 
 <section class="card" aria-labelledby="current-heading">
   <div class="card-heading"><h2 id="current-heading">Hospitals currently see</h2><span class="status {{ effective.badge_class }}">{{ effective.label }}</span></div>

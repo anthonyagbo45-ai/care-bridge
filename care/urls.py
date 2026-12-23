@@ -6,6 +6,7 @@ app_name = "care"
 
 urlpatterns = [
     path("", views.case_list, name="case-list"),
+    path("dashboard/", views.dashboard, name="dashboard"),
     path("search/", views.case_search, name="case-search"),
     path("updates/", views.inbox_updates, name="inbox-updates"),
     path("new/", views.case_create, name="case-create"),
@@ -30,4 +31,9 @@ urlpatterns = [
     path("<uuid:case_id>/video/token/", media_views.video_token, name="video-token"),
     path("<uuid:case_id>/video/end/", media_views.video_end, name="video-end"),
     path("<uuid:case_id>/video/status/", media_views.video_status, name="video-status"),
+    path(
+        "<uuid:case_id>/video/translate/",
+        media_views.video_translate,
+        name="video-translate",
+    ),
 ]

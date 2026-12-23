@@ -1,0 +1,99 @@
+{% extends 'base.html' %}
+{% block title %}{{ role_title }}{% endblock %}
+{% block content %}
+<div class="page-heading heading-with-action">
+  <div>
+    <span class="eyebrow">{% if user.hospital %}{{ user.hospital.name }}{% else %}CARE BRIDGE{% endif %}</span>
+    <h1>{{ role_title }}</h1>
+    <p>{{ user.get_full_name|default:user.email }}{% if user.role == 'DOCTOR' and user.specialty_label %} · {{ user.specialty_label }}{% endif %} · {{ verification_status }}</p>
+  </div>
+  {% if eligible and user.role != 'DOCTOR' %}<a class="button button-primary" href="{% url 'care:case-create' %}"><span aria-hidden="true">+</span> New case</a>{% endif %}
+</div>
+
+{% if not eligible %}
+<div class="notice notice-waiting"><strong>Approval in progress</strong>
+<p>Your account needs owner approval or current professional registration verification before patient cases are available. {{ verification_status }}.</p>
+<p><a href="{% url 'accounts:links' %}">Check your account status</a></p></div>
+{% else %}
+
+{% if user.role == 'DOCTOR' and not user.specialty %}
+<div class="notice notice-waiting"><strong>Set your specialty.</strong>
+<p>Hospitals choose doctors by field and specialty. <a href="{% url 'accounts:security' %}">Add your specialty</a> so they can find you. Your existing cases are unaffected.</p></div>
+{% endif %}
+
+<section class="dashboard-grid" aria-label="Your work at a glance">
+  <article class="card stat-card"><span class="stat-number">{{ attention_count }}</span><h2>Needs my attention</h2><p><a href="{% url 'care:case-list' %}?view=attention">Open these cases</a></p></article>
+  {% if user.role == 'DOCTOR' %}
+  <article class="card stat-card"><span class="stat-number">{{ overdue_count }}</span><h2>Overdue</h2><p>Cases past their accept or respond target.</p></article>
+  <article class="card stat-card"><span class="stat-number">{{ awaiting_response_count }}</span><h2>Awaiting your response</h2><p>Pending acceptance or in review.</p></article>
+  <article class="card stat-card"><h2>Availability</h2><p>{% if availability %}<span class="status {{ availability.badge_class }}">{{ availability.label }}</span>{% if availability.note %} {{ availability.note }}{% endif %}{% endif %}</p><p><a href="{% url 'accounts:availability' %}">Update availability and on-call windows</a></p></article>
+  {% elif user.role == 'STAFF' %}
+  <article class="card stat-card"><span class="stat-number">{{ awaiting_response_count }}</span><h2>Awaiting doctor response</h2><p>Pending acceptance or in review.</p></article>
+  <article class="card stat-card"><span class="stat-number">{{ awaiting_ack_count }}</span><h2>Awaiting acknowledgement</h2><p>Consultations ready for your team.</p></article>
+  {% else %}
+  <article class="card stat-card"><span class="stat-number">{{ awaiting_response_count }}</span><h2>Awaiting doctor response</h2><p>{% if user.role == 'CHEW' %}Your referrals pending acceptance or in review.{% else %}Your cases pending acceptance or in review.{% endif %}</p></article>
+  <article class="card stat-card"><span class="stat-number">{{ awaiting_ack_count }}</span><h2>Awaiting acknowledgement</h2><p>Consultations ready to confirm.</p></article>
+  {% endif %}
+</section>
+
+<div class="dashboard-columns">
+  <section class="card" aria-labelledby="dash-status-heading">
+    <div class="card-heading"><h2 id="dash-status-heading">{% if user.role == 'STAFF' %}Facility cases by status{% elif user.role == 'DOCTOR' %}Your cases by status{% else %}Your cases by status{% endif %}</h2></div>
+    <div class="card-body">
+      <ul class="count-list">{% for label, count in status_counts %}<li><span>{{ label }}</span><strong>{{ count }}</strong></li>{% endfor %}</ul>
+      <h3>Waiting cases by urgency</h3>
+      <ul class="count-list">{% for label, count in urgency_counts %}<li><span>{{ label }}</span><strong>{{ count }}</strong></li>{% endfor %}</ul>
+      <p><a href="{% url 'care:case-list' %}">Open your cases</a></p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="dash-recent-heading">
+    <div class="card-heading"><h2 id="dash-recent-heading">Recent cases</h2></div>
+    <div class="card-body">
+      {% for case in recent_cases %}
+      <p><a href="{% url 'care:case-detail' case.id %}">{{ case.patient_name }}</a> · {{ case.get_status_display }} · {{ case.get_urgency_display }} urgency<br><span class="small muted">{{ case.created_at|date:'j M Y, H:i' }}{% if user.role != 'DOCTOR' %} · {{ case.doctor.get_full_name|default:case.doctor.email }}{% if case.doctor.specialty_label %} ({{ case.doctor.specialty_label }}){% endif %}{% else %} · {{ case.hospital.name }}{% endif %}</span></p>
+      {% empty %}<p class="muted">No cases yet.{% if user.role != 'DOCTOR' %} <a href="{% url 'care:case-create' %}">Send your first case</a>.{% endif %}</p>{% endfor %}
+      <h3>Recent messages</h3>
+      {% for message in recent_messages %}
+      <p><a href="{% url 'care:case-detail' message.case.id %}#messages">{{ message.case.patient_name }}</a> · {{ message.author.get_full_name|default:message.author.email }} ({{ message.author.get_role_display }})<br><span class="small muted">{{ message.created_at|date:'j M Y, H:i' }}</span></p>
+      {% empty %}<p class="muted">No messages from the other side yet.</p>{% endfor %}
+    </div>
+  </section>
+</div>
+
+{% if user.role == 'CHO' %}
+<section class="card" aria-labelledby="dash-chew-heading">
+  <div class="card-heading"><h2 id="dash-chew-heading">CHEW supervision at {{ user.hospital.name }}</h2></div>
+  <div class="card-body">
+    <p class="muted">Supervision here is counts only: you do not get access to CHEWs' patient cases. Discuss individual cases with the CHEW through your facility's procedures.</p>
+    {% for chew in chews %}
+    <p><strong>{{ chew.get_full_name|default:chew.email }}</strong> · CHEW{% if chew.registration_number %} · CHPRBN {{ chew.registration_number }}{% endif %} ·
+    {% if not chew.is_active %}Deactivated{% elif chew.registration_expired %}Verification expired{% elif chew.registration_verified %}Verified{% else %}Awaiting owner verification{% endif %}</p>
+    {% empty %}<p class="muted">No CHEW accounts at your facility yet.</p>{% endfor %}
+    <h3>Cases sent by CHEWs, by status</h3>
+    <ul class="count-list">{% for label, count in chew_case_counts %}<li><span>{{ label }}</span><strong>{{ count }}</strong></li>{% endfor %}</ul>
+  </div>
+</section>
+{% endif %}
+
+{% if user.role == 'STAFF' %}
+<div class="dashboard-columns">
+  <section class="card" aria-labelledby="dash-team-heading">
+    <div class="card-heading"><h2 id="dash-team-heading">Care team</h2></div>
+    <div class="card-body">
+      <ul class="count-list">{% for label, count in team_counts %}<li><span>{{ label }}</span><strong>{{ count }}</strong></li>{% endfor %}</ul>
+      <p><a href="{% url 'accounts:care-team' %}">Manage your care team</a></p>
+    </div>
+  </section>
+  <section class="card" aria-labelledby="dash-doctors-heading">
+    <div class="card-heading"><h2 id="dash-doctors-heading">Linked doctors by specialty</h2></div>
+    <div class="card-body">
+      <ul class="count-list">{% for label, count in doctor_specialty_counts %}<li><span>{{ label }}</span><strong>{{ count }}</strong></li>{% empty %}<li><span>No linked doctors yet</span><strong>0</strong></li>{% endfor %}</ul>
+      <p><a href="{% url 'accounts:links' %}">Manage doctor connections</a></p>
+    </div>
+  </section>
+</div>
+{% endif %}
+
+{% endif %}
+{% endblock %}
