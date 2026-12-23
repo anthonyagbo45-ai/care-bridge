@@ -48,3 +48,17 @@ class EasyToUseTests(TestCase):
         self.client.force_login(self.staff)
         response = self.client.get(reverse("accounts:security"))
         self.assertContains(response, "Extra security code (MFA)")
+
+    def test_dark_light_toggle_on_signed_out_and_signed_in_pages(self):
+        for url_name in ("login", "accounts:register"):
+            response = self.client.get(reverse(url_name))
+            self.assertContains(response, "data-theme-toggle")
+            self.assertContains(response, "Switch to dark mode")
+            self.assertContains(response, "js/theme.js")
+            # CSP unchanged: theme script is same-origin, never inline.
+            self.assertIn("script-src 'self'", response["Content-Security-Policy"])
+            self.assertNotContains(response, "carebridge-theme")
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("care:dashboard"))
+        self.assertContains(response, "data-theme-toggle")
+        self.assertContains(response, "js/theme.js")
