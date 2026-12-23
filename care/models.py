@@ -351,9 +351,11 @@ class Report(models.Model):
 class NotificationOutbox(models.Model):
     """Privacy-safe email notification queued with its triggering event.
 
-    Created in the same transaction as the case event, then drained by the
-    ``process_tasks`` worker. It deliberately stores no patient or clinical
-    content: only the kind, recipient, case link and delivery bookkeeping.
+    Created in the same transaction as the triggering event (a case event,
+    a doctor invitation, or a hospital-transfer request/decision), then
+    drained by the ``process_tasks`` worker. It deliberately stores no
+    patient or clinical content: only the kind, recipient, a reference to
+    the triggering record and delivery bookkeeping.
     """
 
     class Kind(models.TextChoices):
@@ -373,6 +375,10 @@ class NotificationOutbox(models.Model):
         ACCEPT_ESCALATED = "ACCEPT_ESCALATED", "Acceptance escalated"
         RESPOND_ESCALATED = "RESPOND_ESCALATED", "Response escalated"
         CASE_MESSAGE = "CASE_MESSAGE", "Case message"
+        DOCTOR_INVITED = "DOCTOR_INVITED", "Doctor invited to connect"
+        TRANSFER_REQUESTED = "TRANSFER_REQUESTED", "Hospital change requested"
+        TRANSFER_APPROVED = "TRANSFER_APPROVED", "Hospital change approved"
+        TRANSFER_REJECTED = "TRANSFER_REJECTED", "Hospital change not approved"
 
     class State(models.TextChoices):
         PENDING = "PENDING", "Pending"
@@ -387,6 +393,22 @@ class NotificationOutbox(models.Model):
     )
     case = models.ForeignKey(
         Case, on_delete=models.PROTECT, null=True, blank=True, related_name="notifications"
+    )
+    # Account-event references (doctor invitation / hospital transfer);
+    # exactly one of case/locum_link/transfer_request is set per row.
+    locum_link = models.ForeignKey(
+        "accounts.LocumLink",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="notifications",
+    )
+    transfer_request = models.ForeignKey(
+        "accounts.HospitalTransferRequest",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="notifications",
     )
     # One row per logical event/recipient; repeated actions cannot queue a
     # second copy. Corrections include the correction id in the key.

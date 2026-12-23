@@ -22,6 +22,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import (
+    HospitalTransferForm,
     MfaCodeForm,
     MfaDisableForm,
     MfaEnrollConfirmForm,
@@ -47,6 +48,7 @@ from .mfa import (
     verify_totp,
 )
 from .models import MfaAuditEvent, User
+from .services import pending_transfer
 from .throttles import account_throttle
 from .views import private_page
 
@@ -100,6 +102,15 @@ def security(request):
             "recovery_remaining": user.mfa_recovery_codes.filter(used_at__isnull=True).count()
             if user.mfa_enabled
             else 0,
+            # Hospital-attached users can ask to change hospital here;
+            # doctors connect to many hospitals by invitation instead.
+            "transfer_form": HospitalTransferForm(user=user)
+            if user.role in User.HOSPITAL_ROLES
+            else None,
+            "pending_transfer": pending_transfer(user.pk)
+            if user.role in User.HOSPITAL_ROLES
+            else None,
+            "current_hospital": user.hospital,
         },
     )
 

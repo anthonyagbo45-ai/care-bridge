@@ -55,4 +55,15 @@ urlpatterns = [
     path("nurses/", views.nurses, name="nurses"),
     path("nurses/<int:nurse_id>/<slug:action>/", views.nurse_action, name="nurse-action"),
     path("security/specialty/", views.specialty_update, name="specialty-update"),
+    path("security/hospital/", views.hospital_transfer_request, name="hospital-transfer"),
+    path(
+        "security/hospital/cancel/",
+        views.hospital_transfer_cancel,
+        name="hospital-transfer-cancel",
+    ),
+    path(
+        "care-team/transfers/<uuid:transfer_id>/<slug:action>/",
+        views.hospital_transfer_decide,
+        name="hospital-transfer-decide",
+    ),
 ]

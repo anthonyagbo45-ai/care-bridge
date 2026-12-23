@@ -346,6 +346,66 @@ class LocumLink(models.Model):
         return f"{self.hospital} — {self.doctor} ({self.get_state_display()})"
 
 
+class HospitalTransferRequest(models.Model):
+    """A hospital-attached user asking to move to another hospital.
+
+    Either the destination hospital's team or the admin/owner can approve
+    (John's rule: "Let anyone of us approve"); the first decision wins.
+    Until approval the user stays at their current hospital. On approval
+    the user moves and loses access to the old hospital's cases (patient
+    records stay with the old hospital); professional-registration
+    verification carries over because the owner verified the person, not
+    the workplace. ``decided_by``/``decided_at`` are the audit record —
+    there is no general audit table (MfaAuditEvent is MFA-specific).
+    """
+
+    class State(models.TextChoices):
+        PENDING = "PENDING", "Awaiting approval"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Not approved"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name="transfer_requests")
+    # Null when the user had no hospital yet when they asked.
+    from_hospital = models.ForeignKey(
+        Hospital, on_delete=models.PROTECT, null=True, blank=True, related_name="transfers_out"
+    )
+    to_hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name="transfers_in")
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="transfer_decisions",
+    )
+
+    class Meta:
+        ordering = ["-requested_at", "id"]
+        constraints = [
+            # One open request per user, enforced in the database as well
+            # as in accounts.services.request_hospital_transfer.
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(state="PENDING"),
+                name="accounts_one_pending_transfer_per_user",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.user_id and self.user.role not in User.HOSPITAL_ROLES:
+            raise ValidationError({"user": "Only hospital team members and care workers move."})
+        if self.from_hospital_id and self.from_hospital_id == self.to_hospital_id:
+            raise ValidationError({"to_hospital": "Choose a different hospital."})
+
+    def __str__(self):
+        return f"{self.user} → {self.to_hospital} ({self.get_state_display()})"
+
+
 class MfaRecoveryCode(models.Model):
     """Single-use MFA recovery code; only a salted password hash is stored."""
 

@@ -493,3 +493,30 @@ class SpecialtyForm(forms.Form):
         ):
             self.add_error("specialty_detail", "Describe your field or specialty.")
         return data
+
+
+class HospitalTransferForm(forms.Form):
+    """Choose the approved hospital you now work at."""
+
+    to_hospital = forms.ModelChoiceField(
+        queryset=Hospital.objects.none(),
+        label="Your new hospital or facility",
+        help_text=(
+            "Choose from the list the admin has approved. The new hospital's "
+            "team or the admin will approve your move; you stay at your "
+            "current hospital until then."
+        ),
+        empty_label="Choose your new hospital",
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        queryset = Hospital.objects.filter(is_approved=True).order_by("name")
+        if user is not None and user.hospital_id:
+            queryset = queryset.exclude(pk=user.hospital_id)
+        self.fields["to_hospital"].queryset = queryset
+        if not queryset.exists():
+            self.fields["to_hospital"].help_text = (
+                "No other approved hospital is in the list yet. Ask the admin "
+                "to add your new hospital, then come back here."
+            )

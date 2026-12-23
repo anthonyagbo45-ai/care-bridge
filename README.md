@@ -120,6 +120,21 @@ PowerShell window, `cd care-bridge`, activate the venv the same way, and run
    sent. Use separate browser profiles to work as hospital, nurse, CHO,
    CHEW and doctor on one machine.
 
+## Changing hospital
+
+A nurse, CHO, CHEW or hospital team member who moves workplace changes
+hospital in the app: **Security → Change my hospital**, choose the new
+hospital from the admin's approved list, and ask. Either the new
+hospital's team (under **Care team → People asking to join**) or the
+admin (owner console → Hospital transfer requests) can approve —
+whoever decides first. Until approval the user stays at their current
+hospital; they can cancel a waiting request and ask again. On approval
+they move at once and are reactivated if the old hospital had
+deactivated them; their professional-registration verification carries
+over. Patient cases stay with the old hospital — the moved user can no
+longer see them. Doctors do not transfer: they connect to many
+hospitals by invitation.
+
 ## The main journey
 
 1. Sign in as a nurse, CHO, CHEW (or hospital team member), land on your
@@ -280,6 +295,9 @@ only a generic line, the urgency level where relevant, and a sign-in link.
 | Accept/respond reminder (target passed) | Assigned doctor |
 | Accept/respond escalation (2× target) | Assigned doctor and hospital case creator |
 | Case cancelled | Assigned doctor (generic; links to the inbox) |
+| Doctor invited to connect | Invited doctor (names the hospital; accept/decline under **Hospitals**) |
+| Hospital change requested | Destination hospital's team |
+| Hospital change approved / not approved | The user who asked to move |
 
 Hospital notifications go to the case creator only, not every staff member,
 to avoid inbox spam. Nobody is emailed about their own action. Users can
@@ -327,7 +345,7 @@ hospital. The owner can create named colleagues under the same approved hospital
 Patient cases and consultation bodies are not registered in this approval admin.
 
 The hospital's **Doctors** page invites an existing verified doctor by exact
-email. The doctor accepts on **Hospitals**. Revoking this link denies the doctor's
+email; the doctor is emailed the invitation and accepts on **Hospitals**. Revoking this link denies the doctor's
 old case and report links while preserving the hospital's records.
 
 Forgotten passwords can be reset from the sign-in page. The request result is
