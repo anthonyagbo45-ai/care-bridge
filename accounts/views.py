@@ -177,7 +177,17 @@ def resend(request):
     from django import forms
 
     class ResendForm(forms.Form):
-        email = forms.EmailField(label="Email address")
+        email = forms.EmailField(
+            label="Email address",
+            widget=forms.EmailInput(
+                attrs={
+                    "autocomplete": "email",
+                    "spellcheck": "false",
+                    "autocorrect": "off",
+                    "autocapitalize": "none",
+                }
+            ),
+        )
 
     form = ResendForm(request.POST or None)
     if request.method == "POST":

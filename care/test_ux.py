@@ -62,3 +62,40 @@ class EasyToUseTests(TestCase):
         response = self.client.get(reverse("care:dashboard"))
         self.assertContains(response, "data-theme-toggle")
         self.assertContains(response, "js/theme.js")
+
+    def test_spellcheck_on_free_text_off_on_sensitive_fields(self):
+        # Registration: name/hospital get spellcheck, email/password/
+        # registration number explicitly do not.
+        response = self.client.get(reverse("accounts:register"))
+        content = response.content.decode()
+        self.assertIn('name="full_name"', content)
+        self.assertIn('spellcheck="true"', content)
+        self.assertIn('autocorrect="on"', content)
+        for field in ("email", "password1", "password2", "registration_number"):
+            tag = content.split(f'name="{field}"', 1)[1].split(">", 1)[0]
+            self.assertIn('spellcheck="false"', tag, field)
+            self.assertIn('autocorrect="off"', tag, field)
+        # Login email/password off.
+        response = self.client.get(reverse("login"))
+        content = response.content.decode()
+        for field in ("username", "password"):
+            tag = content.split(f'name="{field}"', 1)[1].split(">", 1)[0]
+            self.assertIn('spellcheck="false"', tag, field)
+
+    def test_case_form_spellcheck_and_typing_suggestions(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("care:case-create"))
+        content = response.content.decode()
+        for field in ("presenting_complaint", "history", "allergies", "medications"):
+            tag = content.split(f'name="{field}"', 1)[1].split(">", 1)[0]
+            self.assertIn('spellcheck="true"', tag, field)
+            self.assertIn('autocapitalize="sentences"', tag, field)
+        for field in ("patient_reference", "age_years", "systolic_bp", "temperature_c"):
+            tag = content.split(f'name="{field}"', 1)[1].split(">", 1)[0]
+            self.assertIn('spellcheck="false"', tag, field)
+        # Suggestion hooks + same-origin script; CSP intact.
+        self.assertContains(response, 'data-suggestions="complaint"')
+        self.assertContains(response, 'data-suggestions="allergies"')
+        self.assertContains(response, 'data-suggestions="medications"')
+        self.assertContains(response, "js/suggestions.js")
+        self.assertIn("script-src 'self'", response["Content-Security-Policy"])

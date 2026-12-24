@@ -3,6 +3,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from accounts.availability import effective_availability
+from accounts.forms import NO_SPELLCHECK_ATTRS, SPELLCHECK_ATTRS, SPELLCHECK_WORDS_ATTRS
 from accounts.models import LocumLink, User
 
 from .models import Case, Response
@@ -118,38 +119,66 @@ class CaseForm(forms.ModelForm):
         model = Case
         fields = ("doctor", "bedside_nurse") + CASE_FIELDS
         widgets = {
-            "patient_name": forms.TextInput(attrs={"placeholder": "e.g. Amina Bello"}),
-            "age_years": forms.NumberInput(
-                attrs={"inputmode": "numeric", "placeholder": "e.g. 34"}
+            "patient_name": forms.TextInput(
+                attrs={"placeholder": "e.g. Amina Bello", **SPELLCHECK_WORDS_ATTRS}
             ),
-            "patient_reference": forms.TextInput(attrs={"placeholder": "e.g. Ward 4, Bed 12"}),
+            "age_years": forms.NumberInput(
+                attrs={"inputmode": "numeric", "placeholder": "e.g. 34", **NO_SPELLCHECK_ATTRS}
+            ),
+            "patient_reference": forms.TextInput(
+                attrs={"placeholder": "e.g. Ward 4, Bed 12", **NO_SPELLCHECK_ATTRS}
+            ),
             "presenting_complaint": forms.Textarea(
                 attrs={
                     "rows": 4,
                     "placeholder": (
                         "e.g. Fever for 3 days, now vomiting. Please advise on treatment."
                     ),
+                    **SPELLCHECK_ATTRS,
+                    "data-suggestions": "complaint",
                 }
             ),
             "history": forms.Textarea(
-                attrs={"rows": 3, "placeholder": "What happened, and what has been done so far?"}
+                attrs={
+                    "rows": 3,
+                    "placeholder": "What happened, and what has been done so far?",
+                    **SPELLCHECK_ATTRS,
+                }
             ),
             "allergies": forms.Textarea(
-                attrs={"rows": 2, "placeholder": "e.g. Penicillin — or write None known"}
+                attrs={
+                    "rows": 2,
+                    "placeholder": "e.g. Penicillin — or write None known",
+                    **SPELLCHECK_ATTRS,
+                    "data-suggestions": "allergies",
+                }
             ),
             "medications": forms.Textarea(
-                attrs={"rows": 2, "placeholder": "e.g. Paracetamol 1g three times daily"}
+                attrs={
+                    "rows": 2,
+                    "placeholder": "e.g. Paracetamol 1g three times daily",
+                    **SPELLCHECK_ATTRS,
+                    "data-suggestions": "medications",
+                }
             ),
-            "systolic_bp": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "120"}),
-            "diastolic_bp": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "80"}),
-            "pulse_bpm": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "72"}),
+            "systolic_bp": forms.NumberInput(
+                attrs={"inputmode": "numeric", "placeholder": "120", **NO_SPELLCHECK_ATTRS}
+            ),
+            "diastolic_bp": forms.NumberInput(
+                attrs={"inputmode": "numeric", "placeholder": "80", **NO_SPELLCHECK_ATTRS}
+            ),
+            "pulse_bpm": forms.NumberInput(
+                attrs={"inputmode": "numeric", "placeholder": "72", **NO_SPELLCHECK_ATTRS}
+            ),
             "respiratory_rate": forms.NumberInput(
-                attrs={"inputmode": "numeric", "placeholder": "16"}
+                attrs={"inputmode": "numeric", "placeholder": "16", **NO_SPELLCHECK_ATTRS}
             ),
             "temperature_c": forms.NumberInput(
-                attrs={"inputmode": "decimal", "placeholder": "37.0"}
+                attrs={"inputmode": "decimal", "placeholder": "37.0", **NO_SPELLCHECK_ATTRS}
             ),
-            "spo2_percent": forms.NumberInput(attrs={"inputmode": "numeric", "placeholder": "98"}),
+            "spo2_percent": forms.NumberInput(
+                attrs={"inputmode": "numeric", "placeholder": "98", **NO_SPELLCHECK_ATTRS}
+            ),
         }
         labels = {
             "age_years": "Age in years",
@@ -213,7 +242,10 @@ class ResponseForm(forms.ModelForm):
     )
     current_password = forms.CharField(
         label="Confirm your current password",
-        widget=forms.PasswordInput(render_value=False),
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={"autocomplete": "current-password", **NO_SPELLCHECK_ATTRS},
+        ),
         strip=False,
     )
 
@@ -222,7 +254,10 @@ class ResponseForm(forms.ModelForm):
         fields = RESPONSE_FIELDS
         widgets = {
             field: forms.Textarea(
-                attrs={"rows": 4 if field in ("assessment", "recommendations") else 2}
+                attrs={
+                    "rows": 4 if field in ("assessment", "recommendations") else 2,
+                    **SPELLCHECK_ATTRS,
+                }
             )
             for field in RESPONSE_FIELDS
         }
@@ -239,7 +274,7 @@ class CorrectionForm(forms.Form):
     reason = forms.CharField(
         max_length=2000,
         label="Why is this correction needed?",
-        widget=forms.Textarea(attrs={"rows": 2}),
+        widget=forms.Textarea(attrs={"rows": 2, **SPELLCHECK_ATTRS}),
     )
     correction = forms.CharField(
         max_length=4000,
@@ -248,12 +283,15 @@ class CorrectionForm(forms.Form):
             "State clearly what changes. Your original response stays on record "
             "and the hospital must acknowledge the correction."
         ),
-        widget=forms.Textarea(attrs={"rows": 4}),
+        widget=forms.Textarea(attrs={"rows": 4, **SPELLCHECK_ATTRS}),
     )
     attestation = forms.BooleanField(label="I confirm this correction is accurate and complete.")
     current_password = forms.CharField(
         label="Confirm your current password",
-        widget=forms.PasswordInput(render_value=False),
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={"autocomplete": "current-password", **NO_SPELLCHECK_ATTRS},
+        ),
         strip=False,
     )
 
@@ -266,7 +304,7 @@ class ConsentWithdrawalForm(forms.Form):
         required=False,
         label="Reason / note (optional)",
         help_text="The patient does not have to give a reason. Record only what is needed.",
-        widget=forms.Textarea(attrs={"rows": 2}),
+        widget=forms.Textarea(attrs={"rows": 2, **SPELLCHECK_ATTRS}),
     )
     confirmed = forms.BooleanField(
         label=(
@@ -298,7 +336,11 @@ class MessageForm(forms.Form):
         max_length=2000,
         label="Message",
         widget=forms.Textarea(
-            attrs={"rows": 3, "placeholder": "Write your update or question for the other side…"}
+            attrs={
+                "rows": 3,
+                "placeholder": "Write your update or question for the other side…",
+                **SPELLCHECK_ATTRS,
+            }
         ),
         help_text=(
             "Part of the clinical record: messages cannot be edited or deleted. "
