@@ -7,18 +7,40 @@ from django.utils import timezone
 
 from .models import DoctorAvailability, Hospital, OnCallWindow, User
 
+# Native browser spellcheck/autocorrect for free text (John's request):
+# on for words people write, explicitly off where a "correction" would
+# corrupt the value (email, password, registration number, codes).
+SPELLCHECK_ATTRS = {
+    "spellcheck": "true",
+    "autocorrect": "on",
+    "autocapitalize": "sentences",
+}
+SPELLCHECK_WORDS_ATTRS = {**SPELLCHECK_ATTRS, "autocapitalize": "words"}
+NO_SPELLCHECK_ATTRS = {
+    "spellcheck": "false",
+    "autocorrect": "off",
+    "autocapitalize": "none",
+}
+
 
 class EmailAuthenticationForm(AuthenticationForm):
     username = forms.EmailField(
         label="Email address",
         widget=forms.EmailInput(
-            attrs={"autofocus": True, "autocomplete": "email", "placeholder": "you@example.com"}
+            attrs={
+                "autofocus": True,
+                "autocomplete": "email",
+                "placeholder": "you@example.com",
+                **NO_SPELLCHECK_ATTRS,
+            }
         ),
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["password"].widget.attrs["autocomplete"] = "current-password"
+        self.fields["password"].widget.attrs.update(
+            {"autocomplete": "current-password", **NO_SPELLCHECK_ATTRS}
+        )
 
     def clean_username(self):
         return self.cleaned_data["username"].strip().lower()
@@ -32,11 +54,19 @@ class RegistrationForm(forms.Form):
     full_name = forms.CharField(
         max_length=150,
         label="Your full name",
-        widget=forms.TextInput(attrs={"autocomplete": "name", "placeholder": "e.g. Amina Bello"}),
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "name",
+                "placeholder": "e.g. Amina Bello",
+                **SPELLCHECK_WORDS_ATTRS,
+            }
+        ),
     )
     email = forms.EmailField(
         label="Email address",
-        widget=forms.EmailInput(attrs={"autocomplete": "email", "placeholder": "you@example.com"}),
+        widget=forms.EmailInput(
+            attrs={"autocomplete": "email", "placeholder": "you@example.com", **NO_SPELLCHECK_ATTRS}
+        ),
         help_text="Use an email you can open now — we will send a link to confirm it.",
     )
     role = forms.ChoiceField(
@@ -59,14 +89,21 @@ class RegistrationForm(forms.Form):
         help_text=(
             "Only if your hospital is not in the list above. The admin will check and approve it."
         ),
-        widget=forms.TextInput(attrs={"placeholder": "e.g. General Hospital, Kano"}),
+        widget=forms.TextInput(
+            attrs={"placeholder": "e.g. General Hospital, Kano", **SPELLCHECK_WORDS_ATTRS}
+        ),
     )
     registration_number = forms.CharField(
         max_length=100,
         required=False,
         label="Professional registration number",
         help_text="The owner verifies it before you can access cases.",
-        widget=forms.TextInput(attrs={"placeholder": "Type the number on your registration card"}),
+        widget=forms.TextInput(
+            attrs={
+                "placeholder": "Type the number on your registration card",
+                **NO_SPELLCHECK_ATTRS,
+            }
+        ),
     )
     specialty = forms.ChoiceField(
         choices=[("", "Choose your field / specialty")] + list(User.Specialty.choices),
@@ -79,17 +116,18 @@ class RegistrationForm(forms.Form):
         required=False,
         label="Your specialty (if Other)",
         help_text="Describe your field or specialty.",
+        widget=forms.TextInput(attrs={**SPELLCHECK_ATTRS}),
     )
     password1 = forms.CharField(
         label="Password",
         strip=False,
-        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password", **NO_SPELLCHECK_ATTRS}),
         help_text=password_validation.password_validators_help_text_html(),
     )
     password2 = forms.CharField(
         label="Confirm password",
         strip=False,
-        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password", **NO_SPELLCHECK_ATTRS}),
         help_text="Type the same password again.",
     )
 
@@ -185,6 +223,7 @@ class RegistrationForm(forms.Form):
 class InviteDoctorForm(forms.Form):
     doctor_email = forms.EmailField(
         label="Doctor's exact email address",
+        widget=forms.EmailInput(attrs={"autocomplete": "email", **NO_SPELLCHECK_ATTRS}),
         help_text="Use the address of your already hired, verified doctor.",
     )
 
@@ -276,6 +315,7 @@ class MfaCodeForm(forms.Form):
                 "autocomplete": "one-time-code",
                 "inputmode": "text",
                 "autocapitalize": "characters",
+                "autocorrect": "off",
                 "spellcheck": "false",
             }
         ),
@@ -292,6 +332,8 @@ class MfaEnrollConfirmForm(forms.Form):
                 "autofocus": True,
                 "autocomplete": "one-time-code",
                 "inputmode": "numeric",
+                "autocorrect": "off",
+                "autocapitalize": "none",
                 "spellcheck": "false",
             }
         ),
@@ -302,7 +344,10 @@ class PasswordConfirmForm(forms.Form):
     password = forms.CharField(
         label="Your current password",
         strip=False,
-        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "current-password"}),
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={"autocomplete": "current-password", **NO_SPELLCHECK_ATTRS},
+        ),
     )
 
 
@@ -310,19 +355,30 @@ class MfaDisableForm(forms.Form):
     password = forms.CharField(
         label="Your current password",
         strip=False,
-        widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "current-password"}),
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={"autocomplete": "current-password", **NO_SPELLCHECK_ATTRS},
+        ),
     )
     code = forms.CharField(
         label="Authenticator or recovery code",
         max_length=32,
         widget=forms.TextInput(
-            attrs={"autocomplete": "one-time-code", "autocapitalize": "characters"}
+            attrs={
+                "autocomplete": "one-time-code",
+                "autocapitalize": "characters",
+                "autocorrect": "off",
+                "spellcheck": "false",
+            }
         ),
     )
 
 
 class PasswordResetRequestForm(forms.Form):
-    email = forms.EmailField(label="Email address")
+    email = forms.EmailField(
+        label="Email address",
+        widget=forms.EmailInput(attrs={"autocomplete": "email", **NO_SPELLCHECK_ATTRS}),
+    )
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()
@@ -332,13 +388,19 @@ class PasswordResetConfirmForm(forms.Form):
     password1 = forms.CharField(
         label="New password",
         strip=False,
-        widget=forms.PasswordInput(render_value=False),
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={"autocomplete": "new-password", **NO_SPELLCHECK_ATTRS},
+        ),
         help_text=password_validation.password_validators_help_text_html(),
     )
     password2 = forms.CharField(
         label="Confirm new password",
         strip=False,
-        widget=forms.PasswordInput(render_value=False),
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={"autocomplete": "new-password", **NO_SPELLCHECK_ATTRS},
+        ),
     )
 
     def __init__(self, *args, user=None, **kwargs):
@@ -396,7 +458,7 @@ class AvailabilityForm(forms.Form):
             "Linked hospitals can read this, e.g. “in theatre”. "
             "Never put patient details in this note."
         ),
-        widget=forms.TextInput(attrs={"placeholder": "e.g. in theatre"}),
+        widget=forms.TextInput(attrs={"placeholder": "e.g. in theatre", **SPELLCHECK_ATTRS}),
     )
 
     def clean(self):
@@ -483,6 +545,7 @@ class SpecialtyForm(forms.Form):
         required=False,
         label="Your specialty (if Other)",
         help_text="Only needed when you choose Other.",
+        widget=forms.TextInput(attrs={**SPELLCHECK_ATTRS}),
     )
 
     def clean(self):

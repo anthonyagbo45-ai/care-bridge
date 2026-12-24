@@ -170,3 +170,10 @@ html[data-theme="dark"] body{background:#000}
 html[data-theme="dark"] .site-header{background:#050807}
 html[data-theme="dark"] .site-footer{background:#050807}
 html[data-theme="dark"] .card{background:#0d120f}
+
+/* Typing suggestions (complaint / allergies / medications) */
+.suggestions{display:flex;flex-direction:column;margin-top:6px;border:1px solid var(--line);border-radius:10px;background:var(--white);box-shadow:var(--shadow);overflow:hidden}
+.suggestions[hidden]{display:none}
+.suggestion-option{display:block;width:100%;text-align:left;padding:12px 14px;min-height:44px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font-size:15px;cursor:pointer}
+.suggestion-option:last-child{border-bottom:0}
+.suggestion-option:hover,.suggestion-active{background:var(--teal-pale);color:var(--teal-dark)}
